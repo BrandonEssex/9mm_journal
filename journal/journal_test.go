@@ -1,0 +1,280 @@
+package journal
+
+import (
+	"errors"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func book(files ...string) (*Journal, *Mem) {
+	m := NewMem()
+	for i := 0; i < len(files); i += 2 {
+		m.Files[files[i]] = []byte(files[i+1])
+	}
+	return &Journal{Store: m}, m
+}
+
+func want(t *testing.T, m *Mem, name, text string) {
+	t.Helper()
+	if got := string(m.Files[name]); got != text {
+		t.Errorf("%s\n got %q\nwant %q", name, got, text)
+	}
+}
+
+func TestLines(t *testing.T) {
+	for raw, w := range map[string]Line{
+		"• a":     {Mark: Task, Text: "a"},
+		"* a":     {Mark: Task, Text: "a"},
+		"- a":     {Mark: Note, Text: "a"},
+		"o a":     {Mark: Event, Text: "a"},
+		"  x a":   {Pre: "  ", Mark: Done, Text: "a"},
+		"on time": {Text: "on time"},
+		"":        {},
+		"•":       {Text: "•"},
+	} {
+		w.Raw = raw
+		if got := ParseLine(raw); got != w {
+			t.Errorf("%q: %+v", raw, got)
+		}
+	}
+}
+
+func TestTyped(t *testing.T) {
+	for s, w := range map[string]string{"a": "• a", "- a": "– a", "o 2:00 a": "○ 2:00 a", "often": "• often", "\x1b[31mred": "• [31mred", "a\tb": "• a b"} {
+		if l, ok := Typed(s); !ok || l.Raw != w {
+			t.Errorf("%q gave %q", s, l.Raw)
+		}
+	}
+	for _, s := range []string{"", "  ", "-", "- "} {
+		if _, ok := Typed(s); ok {
+			t.Errorf("%q was taken", s)
+		}
+	}
+}
+
+func TestProjects(t *testing.T) {
+	for s, w := range map[string][]string{
+		"fix +Kitchen tap": {"kitchen"}, "+a +b": {"a", "b"}, "1+1 and +3 and c++": nil,
+		"see +kitchen, then": {"kitchen"}, "+étude": {"étude"}, "a+b": nil, "+two-words": {"two-words"},
+	} {
+		if got := Projects(s); !reflect.DeepEqual(got, w) {
+			t.Errorf("%q: %v", s, got)
+		}
+	}
+}
+
+func TestHandWrittenPageIsKept(t *testing.T) {
+	page := "# Tuesday\r\n\r\n* one\n\n  odd   spacing\n- [ ] box\n"
+	j, m := book("2027-01-05.txt", page)
+	if _, err := j.Add("2027-01-05", NewLine(Task, "two")); err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-05.txt", strings.ReplaceAll(page, "\r", "")+"• two\n")
+}
+
+func TestRoll(t *testing.T) {
+	j, m := book(
+		"2027-01-02.txt", "• old\nx done\n",
+		"2027-01-04.txt", "• call\n– note\n• call\n",
+		"2027-01-05.txt", "○ dentist\n• ahead\n",
+		"2027-01-09.txt", "• later\n")
+	if n, err := j.Roll("2027-01-05"); n != 3 || err != nil {
+		t.Fatal(n, err)
+	}
+	want(t, m, "2027-01-02.txt", "> old\nx done\n")
+	want(t, m, "2027-01-04.txt", "> call\n– note\n> call\n")
+	want(t, m, "2027-01-05.txt", "• old\n• call\n• call\n○ dentist\n• ahead\n")
+	want(t, m, "2027-01-09.txt", "• later\n")
+	if n, _ := j.Roll("2027-01-05"); n != 0 {
+		t.Error("rolled twice")
+	}
+}
+
+// A run that stops after today's page is written, before the old one is marked, must not leave two of a task.
+func TestRollStoppedHalfway(t *testing.T) {
+	j, m := book("2027-01-04.txt", "• a\n• b\n", "2027-01-05.txt", "• a\n• b\n")
+	if _, err := j.Roll("2027-01-05"); err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-05.txt", "• a\n• b\n")
+	want(t, m, "2027-01-04.txt", "> a\n> b\n")
+}
+
+func TestMovesAndKeep(t *testing.T) {
+	j, _ := book("2027-01-01.txt", "• a\n")
+	n := 0
+	for _, d := range []string{"2027-01-02", "2027-01-04", "2027-01-05"} {
+		if _, err := j.Roll(d); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if got, _ := j.Moves(d, "a"); got != n {
+			t.Errorf("%s: %d moves, want %d", d, got, n)
+		}
+	}
+	if _, err := j.Keep("2027-01-05", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := j.Moves("2027-01-05", "a"); got != 0 {
+		t.Errorf("%d moves after keeping it", got)
+	}
+	j.Roll("2027-01-06")
+	if got, _ := j.Moves("2027-01-06", "a"); got != 1 {
+		t.Errorf("%d moves the day after keeping it", got)
+	}
+}
+
+func TestProject(t *testing.T) {
+	j, _ := book(
+		"2027-01-04.txt", "> tap +kitchen\nx sink +kitchen\n",
+		"2027-01-05.txt", "• tap +kitchen\n• milk\n",
+		"scrap.txt", "  tile +kitchen    paint?\n+garden\n")
+	f, err := j.Project("Kitchen")
+	if err != nil || len(f) != 3 || f[0].Line.Text != "tap +kitchen" || f[1].Line.Text != "sink +kitchen" || f[2].Line.Text != "tile +kitchen" {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if ps, _ := j.ProjectNames(); !reflect.DeepEqual(ps, []string{"kitchen", "garden"}) {
+		t.Error(ps)
+	}
+}
+
+func TestChangeFindsTheLineOrLeavesIt(t *testing.T) {
+	j, m := book("2027-01-05.txt", "• new\n• a\n")
+	if _, err := j.Toggle(Ref{"2027-01-05.txt", 0, "• a"}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-05.txt", "• new\nx a\n")
+	if _, err := j.Toggle(Ref{"2027-01-05.txt", 1, "• a"}); !errors.Is(err, ErrChanged) {
+		t.Error(err)
+	}
+}
+
+func TestUndo(t *testing.T) {
+	j, m := book("2027-01-05.txt", "• a\n")
+	u, err := j.MoveTo(Ref{"2027-01-05.txt", 0, "• a"}, "2027-01-06")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-05.txt", "> a\n")
+	want(t, m, "2027-01-06.txt", "• a\n")
+	if err := j.Undo(u); err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-05.txt", "• a\n")
+	if _, ok := m.Files["2027-01-06.txt"]; ok {
+		t.Error("tomorrow's page is still there")
+	}
+	u, _ = j.Add("2027-01-05", NewLine(Task, "b"))
+	m.Files["2027-01-05.txt"] = []byte("• mine\n")
+	if err := j.Undo(u); !errors.Is(err, ErrChanged) {
+		t.Error("undo wrote over a change:", err)
+	}
+	want(t, m, "2027-01-05.txt", "• mine\n")
+}
+
+func TestDirTogether(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "pages")
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			j := &Journal{Store: NewDir(dir)}
+			for k := 0; k < 25; k++ {
+				if _, err := j.Add("2027-01-05", NewLine(Task, "a")); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	b, _ := os.ReadFile(filepath.Join(dir, "2027-01-05.txt"))
+	if n := strings.Count(string(b), "\n"); n != 200 {
+		t.Errorf("%d lines, want 200", n)
+	}
+	st, _ := os.Stat(filepath.Join(dir, "2027-01-05.txt"))
+	if st.Mode().Perm() != 0o600 {
+		t.Error(st.Mode())
+	}
+	es, _ := os.ReadDir(dir)
+	if len(es) != 2 {
+		t.Errorf("left behind: %v", es)
+	}
+}
+
+func TestSheetTyping(t *testing.T) {
+	s := ParseSheet("tile  paint\n")
+	for i, r := range "s!" {
+		s.Type(4+i, 0, r)
+	}
+	if got := s.String(); got != "tiles!paint\n" {
+		t.Errorf("%q", got)
+	}
+	s = ParseSheet("tie     paint\n")
+	s.Type(2, 0, 'l') // inside a word: the gap gives way, paint stays put
+	if got := s.String(); got != "tile    paint\n" {
+		t.Errorf("%q", got)
+	}
+	s.Rub(3, 0)
+	if got := s.String(); got != "tie     paint\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestSheetMove(t *testing.T) {
+	s := ParseSheet("kitchen      paint\n  tile\n\nother\n")
+	p := s.PieceAt(0, 0)
+	if !p.Covers(3, 1) || p.Covers(13, 0) || p.Covers(0, 3) {
+		t.Fatal(p)
+	}
+	p, ok := s.Move(p, 4, 0)
+	if !ok || s.String() != "    kitchen  paint\n      tile\n\nother\n" {
+		t.Errorf("%v %q", ok, s)
+	}
+	if _, ok := s.Move(p, 1, 0); ok {
+		t.Error("ran into paint")
+	}
+	if _, ok := s.Move(p, 0, -1); ok {
+		t.Error("left the paper")
+	}
+}
+
+// Whatever is done to a scrap, the letters of the others stay where they were.
+func TestSheetNothingElseMoves(t *testing.T) {
+	r := rand.New(rand.NewSource(9))
+	for n := 0; n < 20000; n++ {
+		s := &Sheet{}
+		for y := 0; y < 5; y++ {
+			row := []rune{}
+			for x := 0; x < 24; x++ {
+				row = append(row, []rune("ab    ")[r.Intn(6)])
+			}
+			s.Rows = append(s.Rows, row)
+		}
+		x, y := r.Intn(24), r.Intn(5)
+		p := s.PieceAt(x, y)
+		if p == nil {
+			continue
+		}
+		before := count(s)
+		was := ParseSheet(s.String())
+		to, _ := s.Move(p, r.Intn(5)-2, r.Intn(3)-1)
+		if count(s) != before {
+			t.Fatalf("letters lost\n%s\n%s", was, s)
+		}
+		for yy := 0; yy < 6; yy++ {
+			for xx := 0; xx < 30; xx++ {
+				if !p.Covers(xx, yy) && !to.Covers(xx, yy) && was.At(xx, yy) != s.At(xx, yy) {
+					t.Fatalf("%d,%d moved\n%s\n%s", xx, yy, was, s)
+				}
+			}
+		}
+	}
+}
+
+func count(s *Sheet) int { return len(strings.Join(strings.Fields(s.String()), "")) }

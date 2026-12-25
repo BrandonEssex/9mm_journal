@@ -1,0 +1,588 @@
+// Package ui is what 9mm looks like and what its keys do. It knows nothing of the terminal it runs in: keys come in,
+// a screen of text comes out.
+package ui
+
+import (
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/BrandonEssex/9mm_journal/journal"
+)
+
+// Key is one key press. Text is set for anything typed or pasted; Name for the rest ("up", "enter", "ctrl+z").
+type Key struct {
+	Name  string
+	Text  string
+	Paste bool
+}
+
+// Looks: one is a crosshair, the other a magazine of rounds.
+const (
+	Crosshair = iota
+	Rounds
+)
+
+const (
+	today = "today"
+	scrap = "scrap"
+)
+
+type item struct {
+	head string // a heading, when set
+	ref  journal.Ref
+	line journal.Line
+}
+
+type Model struct {
+	J    *journal.Journal
+	Now  func() time.Time
+	W, H int
+	Look int
+	Quit bool
+
+	tab      string // today, scrap, or a +project
+	projects []string
+	day      string // today's date, as last seen
+	date     string // the day on the today tab
+	items    []item
+	sel      int // -1 when nothing is picked
+	top      int
+	ask      *item // a task that has moved too often
+	asked    int   // how many times
+
+	input []rune
+	cur   int
+	edit  *item
+
+	msg  string
+	help bool
+	undo []journal.Undo
+
+	sheet    *journal.Sheet
+	sheetWas string
+	cx, cy   int
+	ox, oy   int
+	left     int // where Enter goes back to
+	held     journal.Piece
+	run      string // what kind of typing is going on, so one undo takes back a run of it
+}
+
+func New(j *journal.Journal, now func() time.Time) *Model {
+	m := &Model{J: j, Now: now, W: 80, H: 24, tab: today, sel: -1}
+	m.newDay()
+	m.refresh()
+	return m
+}
+
+func (m *Model) fail(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, journal.ErrChanged) {
+		m.msg = "That changed somewhere else, so nothing was done."
+	} else {
+		m.msg = "Not saved: " + journal.Clean(err.Error())
+	}
+	return true
+}
+
+func (m *Model) did(u journal.Undo, err error) bool {
+	if len(u) > 0 {
+		m.undo = append(m.undo, u)
+		if len(m.undo) > 200 {
+			m.undo = m.undo[1:]
+		}
+	}
+	return !m.fail(err)
+}
+
+func (m *Model) newDay() {
+	d := journal.Date(m.Now())
+	if d == m.day {
+		return
+	}
+	if m.date == m.day {
+		m.date, m.sel = d, -1
+	}
+	m.day = d
+	_, err := m.J.Roll(d)
+	m.fail(err)
+}
+
+// Tick looks for a new day and for changes made elsewhere.
+func (m *Model) Tick() {
+	if len(m.input) == 0 && m.edit == nil {
+		m.newDay()
+	}
+	m.refresh()
+}
+
+func (m *Model) refresh() {
+	var picked *item
+	if m.sel >= 0 && m.sel < len(m.items) {
+		picked = &m.items[m.sel]
+	}
+	ps, err := m.J.ProjectNames()
+	if m.fail(err) {
+		return
+	}
+	m.projects = ps
+	if p, ok := strings.CutPrefix(m.tab, "+"); ok && !has(ps, p) {
+		m.tab, m.sel, picked = today, -1, nil
+	}
+	m.items, m.ask = nil, nil
+	switch m.tab {
+	case today:
+		ls, err := m.J.Day(m.date)
+		m.fail(err)
+		for i, l := range ls {
+			if l.Mark == journal.Plain && l.Text == "" {
+				continue
+			}
+			it := item{ref: journal.Ref{File: m.date + ".txt", Index: i, Raw: l.Raw}, line: l}
+			m.items = append(m.items, it)
+			if m.ask == nil && m.date == m.day && l.Mark == journal.Task {
+				if n, err := m.J.Moves(m.date, l.Text); err == nil && n >= journal.AskAfter {
+					m.ask, m.asked = &it, n
+				}
+			}
+		}
+	case scrap:
+		b, err := m.J.Store.Read(journal.ScrapFile)
+		m.fail(err)
+		if m.sheet == nil || string(b) != m.sheetWas {
+			m.sheet, m.sheetWas, m.held, m.run = journal.ParseSheet(string(b)), string(b), nil, ""
+		}
+	default:
+		found, err := m.J.Project(m.tab[1:])
+		m.fail(err)
+		last := "-"
+		for _, f := range found {
+			if f.Date != last {
+				head := "Scrap sheet"
+				if f.Date != "" {
+					head = m.dayName(f.Date)
+				}
+				m.items = append(m.items, item{head: head})
+				last = f.Date
+			}
+			m.items = append(m.items, item{ref: f.Ref, line: f.Line})
+		}
+	}
+	// Keep the same line picked, wherever it is now.
+	if m.sel >= len(m.items) {
+		m.sel = len(m.items) - 1
+	}
+	if picked != nil && m.sel >= 0 && m.items[m.sel].ref != picked.ref {
+		for i, it := range m.items {
+			if it.head == "" && it.ref == picked.ref {
+				m.sel = i
+			}
+		}
+	}
+	if m.sel >= 0 && m.items[m.sel].head != "" {
+		m.step(-1)
+	}
+}
+
+func has(ss []string, s string) bool {
+	for _, x := range ss {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Model) step(by int) {
+	i := m.sel
+	if i < 0 {
+		if by > 0 {
+			return
+		}
+		i = len(m.items)
+	}
+	for i += by; i >= 0 && i < len(m.items); i += by {
+		if m.items[i].head == "" {
+			m.sel = i
+			return
+		}
+	}
+	if by > 0 {
+		m.sel = -1 // past the last line is the place to type
+	}
+}
+
+func (m *Model) tabs() []string {
+	t := []string{today, scrap}
+	for _, p := range m.projects {
+		t = append(t, "+"+p)
+	}
+	return t
+}
+
+func (m *Model) turn(by int) {
+	t := m.tabs()
+	for i, x := range t {
+		if x == m.tab {
+			m.goTo(t[(i+by+len(t))%len(t)])
+			return
+		}
+	}
+}
+
+func (m *Model) goTo(tab string) {
+	m.tab, m.sel, m.top, m.held, m.run = tab, -1, 0, nil, ""
+	m.date = m.day
+	m.items = nil
+}
+
+// Press does what a key does.
+func (m *Model) Press(k Key) {
+	m.msg = ""
+	if k.Name == "ctrl+c" || k.Name == "ctrl+q" {
+		m.Quit = true
+		return
+	}
+	if m.help {
+		m.help = false
+		return
+	}
+	if len(m.input) == 0 && m.edit == nil {
+		m.newDay()
+	}
+	m.refresh()
+	if m.msg != "" && m.tab == scrap {
+		return // the sheet couldn't be read, so don't write on it
+	}
+	switch {
+	case k.Name == "tab" && m.edit == nil:
+		m.turn(1)
+	case k.Name == "shift+tab" && m.edit == nil:
+		m.turn(-1)
+	case k.Name == "ctrl+z":
+		m.back()
+	case m.tab == scrap:
+		m.pressSheet(k)
+	default:
+		m.pressList(k)
+	}
+	m.refresh()
+}
+
+func (m *Model) back() {
+	m.held, m.run = nil, ""
+	if len(m.undo) == 0 {
+		m.msg = "Nothing to undo."
+		return
+	}
+	u := m.undo[len(m.undo)-1]
+	m.undo = m.undo[:len(m.undo)-1]
+	m.fail(m.J.Undo(u))
+}
+
+func (m *Model) picked() *item {
+	if m.sel < 0 || m.sel >= len(m.items) || m.items[m.sel].head != "" {
+		return nil
+	}
+	it := m.items[m.sel]
+	return &it
+}
+
+func (m *Model) pressList(k Key) {
+	if len(m.input) > 0 || m.edit != nil {
+		m.typing(k)
+		return
+	}
+	it := m.picked()
+	switch k.Name {
+	case "up":
+		m.step(-1)
+	case "down":
+		m.step(1)
+	case "left", "right":
+		if m.tab == today {
+			by := 1
+			if k.Name == "left" {
+				by = -1
+			}
+			m.date, m.sel, m.top = journal.AddDays(m.date, by), -1, 0
+		}
+	case "esc":
+		if m.sel < 0 {
+			m.date = m.day
+		}
+		m.sel = -1
+	case "enter":
+		if it != nil && it.ref.File != journal.ScrapFile && !it.line.Gone() {
+			m.edit = it
+			m.input = []rune(it.line.Editable())
+			m.cur = len(m.input)
+		}
+	case "ctrl+d", "delete":
+		if it != nil && it.ref.File != journal.ScrapFile {
+			m.did(m.J.Change(it.ref, func(journal.Line) *journal.Line { return nil }))
+		}
+	case "ctrl+k":
+		if m.ask != nil {
+			m.did(m.J.Keep(m.day, m.ask.line.Text))
+		}
+	case "ctrl+l":
+		if m.ask != nil {
+			m.did(m.J.Change(m.ask.ref, func(journal.Line) *journal.Line { return nil }))
+		}
+	case "":
+		switch {
+		case k.Paste:
+			m.typing(k)
+		case k.Text == " ":
+			if it != nil && (it.line.Mark == journal.Task || it.line.Mark == journal.Done) {
+				m.did(m.J.Toggle(it.ref))
+				m.items[m.sel].ref.Raw = "" // the line reads differently now; stay on its place
+			}
+		case k.Text == "?":
+			m.help = true
+		case k.Text == ">" && it != nil:
+			if it.line.Mark == journal.Task {
+				m.did(m.J.MoveTo(it.ref, journal.AddDays(strings.TrimSuffix(it.ref.File, ".txt"), 1)))
+				m.items[m.sel].ref.Raw = ""
+			}
+		default:
+			m.typing(k)
+		}
+	}
+}
+
+func (m *Model) put(s string) {
+	in := []rune(journal.Clean(s))
+	m.input = append(m.input[:m.cur:m.cur], append(in, m.input[m.cur:]...)...)
+	m.cur += len(in)
+}
+
+func (m *Model) typing(k Key) {
+	switch k.Name {
+	case "":
+		lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(k.Text, "\r\n", "\n"), "\r", "\n"), "\n")
+		if len(lines) == 1 || m.edit != nil {
+			m.put(strings.Join(lines, " "))
+			return
+		}
+		// A pasted block is a line each. The last one stays in the box if it has no line end.
+		lines[0] = string(m.input[:m.cur]) + lines[0]
+		tail := string(m.input[m.cur:])
+		var add []journal.Line
+		for _, s := range lines[:len(lines)-1] {
+			if l, ok := journal.Typed(s); ok {
+				add = append(add, m.mine(l))
+			}
+		}
+		if len(add) > 0 && !m.did(m.J.Add(m.target(), add...)) {
+			return
+		}
+		m.input, m.cur = nil, 0
+		m.put(lines[len(lines)-1] + tail)
+	case "enter":
+		m.commit()
+	case "esc":
+		m.input, m.cur, m.edit = nil, 0, nil
+	case "left":
+		m.cur = max(m.cur-1, 0)
+	case "right":
+		m.cur = min(m.cur+1, len(m.input))
+	case "home", "ctrl+a", "up":
+		m.cur = 0
+	case "end", "ctrl+e", "down":
+		m.cur = len(m.input)
+	case "backspace":
+		if m.cur > 0 {
+			m.input = append(m.input[:m.cur-1], m.input[m.cur:]...)
+			m.cur--
+		}
+	case "delete", "ctrl+d":
+		if m.cur < len(m.input) {
+			m.input = append(m.input[:m.cur], m.input[m.cur+1:]...)
+		}
+	case "ctrl+u":
+		m.input, m.cur = append([]rune{}, m.input[m.cur:]...), 0
+	case "ctrl+w", "alt+backspace":
+		i := m.cur
+		for i > 0 && unicode.IsSpace(m.input[i-1]) {
+			i--
+		}
+		for i > 0 && !unicode.IsSpace(m.input[i-1]) {
+			i--
+		}
+		m.input = append(m.input[:i], m.input[m.cur:]...)
+		m.cur = i
+	}
+}
+
+// target is the day a new line goes on.
+func (m *Model) target() string {
+	if m.tab == today {
+		return m.date
+	}
+	return m.day
+}
+
+// mine puts a line typed on a project's page in that project.
+func (m *Model) mine(l journal.Line) journal.Line {
+	if p, ok := strings.CutPrefix(m.tab, "+"); ok && !journal.In(l.Text, p) {
+		return l.Set(l.Mark, l.Text+" +"+p)
+	}
+	return l
+}
+
+func (m *Model) commit() {
+	l, ok := journal.Typed(string(m.input))
+	switch {
+	case m.edit != nil:
+		if !m.did(m.J.Change(m.edit.ref, func(old journal.Line) *journal.Line {
+			if !ok {
+				return nil // emptied
+			}
+			mark := l.Mark
+			if mark == journal.Task && (old.Mark == journal.Done || old.Mark == journal.Plain) {
+				mark = old.Mark
+			}
+			old = old.Set(mark, l.Text)
+			return &old
+		})) {
+			return // what was typed stays in the box
+		}
+		if m.sel >= 0 {
+			m.items[m.sel].ref.Raw = ""
+		}
+	case ok:
+		if !m.did(m.J.Add(m.target(), m.mine(l))) {
+			return
+		}
+		m.sel = -1
+	}
+	m.input, m.cur, m.edit = nil, 0, nil
+}
+
+// pressSheet works on the scrap sheet.
+func (m *Model) pressSheet(k Key) {
+	was := m.held
+	m.held = nil
+	kind := ""
+	defer func() { m.run = kind }()
+	save := func(run string) {
+		u, err := m.J.SaveScrap(m.sheetWas, m.sheet)
+		if err != nil {
+			m.fail(err)
+			m.sheet = nil
+			return
+		}
+		if len(u) == 0 {
+			return
+		}
+		kind = run
+		if run != "" && run == m.run && len(m.undo) > 0 {
+			m.undo[len(m.undo)-1] = journal.Join(m.undo[len(m.undo)-1], u)
+		} else {
+			m.did(u, nil)
+		}
+		b, _ := m.J.Store.Read(journal.ScrapFile)
+		m.sheetWas = string(b)
+	}
+	switch k.Name {
+	case "up":
+		m.cy = max(m.cy-1, 0)
+		m.left = m.cx
+	case "down":
+		m.cy++
+		m.left = m.cx
+	case "left":
+		m.cx = max(m.cx-1, 0)
+		m.left = m.cx
+	case "right":
+		m.cx++
+		m.left = m.cx
+	case "home", "ctrl+a":
+		m.cx, m.left = 0, 0
+	case "end", "ctrl+e":
+		m.cx = m.sheet.End(m.cy)
+	case "enter":
+		m.cx, m.cy = m.left, m.cy+1
+		kind = m.run
+	case "backspace":
+		if m.cx > 0 {
+			m.sheet.Rub(m.cx, m.cy)
+			m.cx--
+			save("rub")
+			kind = "rub"
+		}
+	case "delete":
+		if m.sheet.At(m.cx, m.cy) != ' ' && m.sheet.Rub(m.cx+1, m.cy) {
+			save("rub")
+		}
+	case "shift+up", "shift+down", "shift+left", "shift+right":
+		d := map[string][2]int{"shift+up": {0, -1}, "shift+down": {0, 1}, "shift+left": {-1, 0}, "shift+right": {1, 0}}[k.Name]
+		p := was
+		if p == nil {
+			p = m.sheet.PieceAt(m.cx, m.cy)
+		}
+		if p == nil {
+			m.msg = "Put the cursor on some words to move them."
+			return
+		}
+		to, ok := m.sheet.Move(p, d[0], d[1])
+		if ok {
+			m.cx, m.cy = m.cx+d[0], m.cy+d[1]
+			m.left = m.cx
+			save("move")
+		} else {
+			kind = m.run
+		}
+		m.held = to
+	case "ctrl+d":
+		if p := m.sheet.PieceAt(m.cx, m.cy); p != nil {
+			m.sheet.Remove(p)
+			save("")
+		}
+	case "ctrl+t":
+		if l, ok := journal.Typed(m.sheet.Text(m.cx, m.cy)); ok {
+			if m.did(m.J.Add(m.day, l)) {
+				m.msg = "On today's page: " + l.Text
+			}
+		}
+	case "esc":
+	case "":
+		if k.Text == "?" && m.sheet.At(m.cx, m.cy) == ' ' && m.sheet.At(m.cx-1, m.cy) == ' ' {
+			m.help = true
+			return
+		}
+		for i, s := range strings.Split(strings.ReplaceAll(strings.ReplaceAll(k.Text, "\r\n", "\n"), "\r", "\n"), "\n") {
+			if i > 0 {
+				m.cx, m.cy = m.left, m.cy+1
+			}
+			for _, r := range journal.Clean(s) {
+				m.sheet.Type(m.cx, m.cy, r)
+				m.cx++
+			}
+		}
+		save("type")
+		kind = "type"
+	}
+}
+
+func (m *Model) dayName(d string) string {
+	t, err := time.Parse("2006-01-02", d)
+	if err != nil {
+		return d
+	}
+	if t.Year() != m.Now().Year() {
+		return t.Format("Monday, January 2, 2006")
+	}
+	return t.Format("Monday, January 2")
+}
+
+// Tab is the page that's open: today, scrap or a +project.
+func (m *Model) Tab() string { return m.tab }
+
+// Asking says whether a task is waiting on "keep or let go".
+func (m *Model) Asking() bool { return m.ask != nil && m.edit == nil && len(m.input) == 0 }

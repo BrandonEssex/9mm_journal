@@ -1,0 +1,228 @@
+package ui
+
+import (
+	"math/rand"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mattn/go-runewidth"
+
+	"github.com/BrandonEssex/9mm_journal/journal"
+)
+
+type clock struct{ t time.Time }
+
+func start(files ...string) (*Model, *journal.Mem, *clock) {
+	m := journal.NewMem()
+	for i := 0; i < len(files); i += 2 {
+		m.Files[files[i]] = []byte(files[i+1])
+	}
+	c := &clock{time.Date(2027, 1, 5, 9, 0, 0, 0, time.UTC)}
+	return New(&journal.Journal{Store: m}, func() time.Time { return c.t }), m, c
+}
+
+// press takes key names in <>, and types everything else.
+func press(m *Model, s string) {
+	for s != "" {
+		if s[0] == '<' {
+			name, rest, _ := strings.Cut(s[1:], ">")
+			m.Press(Key{Name: name})
+			s = rest
+			continue
+		}
+		r := []rune(s)[0]
+		m.Press(Key{Text: string(r)})
+		s = s[len(string(r)):]
+	}
+}
+
+const day = "2027-01-05.txt"
+
+func check(t *testing.T, m *journal.Mem, name, want string) {
+	t.Helper()
+	if got := string(m.Files[name]); got != want {
+		t.Errorf("%s\n got %q\nwant %q", name, got, want)
+	}
+}
+
+func TestWriteTickMoveUndo(t *testing.T) {
+	m, f, _ := start()
+	press(m, "call the plumber +kitchen<enter>- it drips<enter>o 2:00 dentist<enter>")
+	check(t, f, day, "• call the plumber +kitchen\n– it drips\n○ 2:00 dentist\n")
+	press(m, "<up><up><up> ")
+	check(t, f, day, "x call the plumber +kitchen\n– it drips\n○ 2:00 dentist\n")
+	press(m, " ")
+	m.Press(Key{Text: ">"})
+	check(t, f, day, "> call the plumber +kitchen\n– it drips\n○ 2:00 dentist\n")
+	check(t, f, "2027-01-06.txt", "• call the plumber +kitchen\n")
+	press(m, "<ctrl+z>")
+	check(t, f, day, "• call the plumber +kitchen\n– it drips\n○ 2:00 dentist\n")
+	press(m, "<ctrl+d><ctrl+z><ctrl+z><ctrl+z>")
+	check(t, f, day, "• call the plumber +kitchen\n– it drips\n○ 2:00 dentist\n")
+}
+
+func TestEdit(t *testing.T) {
+	m, f, _ := start(day, "x a\n• b\n")
+	press(m, "<up><enter>ig<enter>")
+	check(t, f, day, "x a\n• big\n")
+	press(m, "<up><enter>!<enter>") // a done task stays done
+	check(t, f, day, "x a!\n• big\n")
+	press(m, "<enter>zzz<esc>")
+	check(t, f, day, "x a!\n• big\n")
+	press(m, "<enter><ctrl+u><enter>")
+	check(t, f, day, "• big\n")
+}
+
+func TestEditKeepsWordsWhenThePageChanged(t *testing.T) {
+	m, f, _ := start(day, "• a\n")
+	press(m, "<up><enter>bc")
+	f.Files[day] = []byte("• other\n")
+	press(m, "<enter>")
+	check(t, f, day, "• other\n")
+	if string(m.input) != "abc" || m.msg == "" {
+		t.Errorf("%q %q", string(m.input), m.msg)
+	}
+}
+
+func TestProjectPage(t *testing.T) {
+	m, f, _ := start(day, "• tap +kitchen\n• milk\n", "scrap.txt", "tile +kitchen\n")
+	press(m, "<tab><tab>")
+	if m.tab != "+kitchen" {
+		t.Fatal(m.tab)
+	}
+	press(m, "sink<enter>")
+	check(t, f, day, "• tap +kitchen\n• milk\n• sink +kitchen\n")
+	press(m, "<up><up> ") // past the scrap, onto the new line
+	check(t, f, day, "• tap +kitchen\n• milk\nx sink +kitchen\n")
+	press(m, "<ctrl+z><tab>")
+	if m.tab != "today" {
+		t.Error(m.tab)
+	}
+}
+
+func TestMidnight(t *testing.T) {
+	m, f, c := start(day, "• a\n")
+	press(m, "typing")
+	c.t = c.t.AddDate(0, 0, 1)
+	m.Tick()
+	press(m, "<enter>") // goes on the page it was typed on
+	check(t, f, day, "• a\n• typing\n")
+	m.Tick()
+	check(t, f, day, "> a\n> typing\n")
+	check(t, f, "2027-01-06.txt", "• a\n• typing\n")
+	if m.date != "2027-01-06" {
+		t.Error(m.date)
+	}
+}
+
+func TestAskOnce(t *testing.T) {
+	m, f, c := start(day, "• books\n")
+	for i := 0; i < 3; i++ {
+		c.t = c.t.AddDate(0, 0, 1)
+		m.Tick()
+	}
+	if m.ask == nil || !strings.Contains(m.View(), "has moved 3 times") {
+		t.Fatal(m.View())
+	}
+	press(m, "<ctrl+k>")
+	if m.ask != nil {
+		t.Error("asked again")
+	}
+	press(m, "<ctrl+z><ctrl+l>")
+	check(t, f, "2027-01-08.txt", "")
+}
+
+func TestScrap(t *testing.T) {
+	m, f, _ := start()
+	press(m, "<tab><right><right>kitchen<enter>tile +kitchen<enter>")
+	check(t, f, "scrap.txt", "  kitchen\n  tile +kitchen\n")
+	press(m, "<up><shift+right><shift+right><shift+down>")
+	check(t, f, "scrap.txt", "\n    kitchen\n    tile +kitchen\n")
+	press(m, "<ctrl+z>") // one undo for one slide
+	check(t, f, "scrap.txt", "  kitchen\n  tile +kitchen\n")
+	press(m, "<up><ctrl+t>")
+	if !strings.Contains(string(f.Files[day]), "tile +kitchen") && !strings.Contains(string(f.Files[day]), "kitchen") {
+		t.Errorf("%q", f.Files[day])
+	}
+	press(m, "<ctrl+z><ctrl+z>")
+	check(t, f, "scrap.txt", "")
+}
+
+func TestPaste(t *testing.T) {
+	m, f, _ := start()
+	m.Press(Key{Text: "a\n- b\n\nc", Paste: true})
+	check(t, f, day, "• a\n– b\n")
+	if string(m.input) != "c" {
+		t.Errorf("%q", string(m.input))
+	}
+}
+
+// Any keys, any size: it never falls over, never draws outside the window, and undoing everything leaves the start.
+func TestAnyKeys(t *testing.T) {
+	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+z shift+up shift+down shift+left shift+right")
+	text := []string{" ", " ", ">", "?", "- ", "o ", "a", "b", "+den", "漢", "é", "\x1b[2J", "one\ntwo", "a longer line that has to wrap somewhere +kitchen"}
+	for seed := int64(0); seed < 40; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		m, f, c := start("2027-01-04.txt", "• a\n– n +kitchen\n", day, "x done +den\n# by hand\n\n• b\n", "scrap.txt", "one   two\n  +kitchen\n")
+		first := map[string]string{}
+		for k, v := range f.Files {
+			first[k] = string(v)
+		}
+		m.Look = r.Intn(2)
+		hop := r.Intn(2) == 0
+		for i := 0; i < 250; i++ {
+			switch n := r.Intn(12); {
+			case n == 0:
+				m.W, m.H = 1+r.Intn(90), 1+r.Intn(35)
+			case n == 1 && hop:
+				c.t = c.t.AddDate(0, 0, r.Intn(3))
+				m.Tick()
+			case n < 7:
+				m.Press(Key{Name: names[r.Intn(len(names))]})
+			default:
+				m.Press(Key{Text: text[r.Intn(len(text))], Paste: r.Intn(3) == 0})
+			}
+			ls := strings.Split(m.View(), "\n")
+			if len(ls) != max(m.H, 4) {
+				t.Fatalf("seed %d: %d lines in %d", seed, len(ls), m.H)
+			}
+			for _, l := range ls {
+				if w := runewidth.StringWidth(bare(l)); w > max(m.W, 10) {
+					t.Fatalf("seed %d step %d: %d wide in %d: %q", seed, i, w, m.W, l)
+				}
+			}
+			if strings.Contains(m.View(), "\x1b[2J") {
+				t.Fatal("a page steered the terminal")
+			}
+		}
+		if hop || len(m.undo) >= 200 {
+			continue
+		}
+		press(m, "<esc><esc><esc>")
+		for i := 0; len(m.undo) > 0 && i < 300; i++ {
+			press(m, "<ctrl+z>")
+		}
+		for k, v := range first {
+			if string(f.Files[k]) != v {
+				t.Fatalf("seed %d: %s is %q, was %q", seed, k, f.Files[k], v)
+			}
+		}
+	}
+}
+
+func bare(s string) string {
+	var b strings.Builder
+	esc := false
+	for _, r := range s {
+		switch {
+		case esc:
+			esc = r != 'm'
+		case r == 0x1b:
+			esc = true
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}

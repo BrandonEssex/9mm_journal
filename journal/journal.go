@@ -1,0 +1,534 @@
+package journal
+
+import (
+	"bytes"
+	"errors"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	ScrapFile = "scrap.txt"
+	keptFile  = ".kept"
+	dayForm   = "2006-01-02"
+	// AskAfter is how many moves a task gets before 9mm asks about it.
+	AskAfter = 3
+)
+
+// ErrChanged means the page changed underneath, so nothing was written.
+var ErrChanged = errors.New("that line changed somewhere else")
+
+type Journal struct{ Store Store }
+
+// Ref points at one line. Raw is what it said when it was read, so a line that moved is found again and one that
+// changed is left alone.
+type Ref struct {
+	File  string
+	Index int
+	Raw   string
+}
+
+type Change struct {
+	name          string
+	before, after []byte
+}
+
+// Undo holds what one act changed.
+type Undo []Change
+
+var dateRE = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
+
+func IsDate(s string) bool {
+	if !dateRE.MatchString(s) {
+		return false
+	}
+	_, err := time.Parse(dayForm, s)
+	return err == nil
+}
+
+func Date(t time.Time) string { return t.Format(dayForm) }
+
+// AddDays steps a date, by the calendar and not by 24 hours.
+func AddDays(date string, n int) string {
+	t, err := time.Parse(dayForm, date)
+	if err != nil {
+		return date
+	}
+	return t.AddDate(0, 0, n).Format(dayForm)
+}
+
+func dayFile(date string) string { return date + ".txt" }
+
+// tx reads and changes pages under the lock and writes them in the order they were first put, so what a line moves to
+// is saved before where it came from.
+type tx struct {
+	s     Store
+	order []string
+	now   map[string][]byte
+	was   map[string][]byte
+}
+
+func (t *tx) read(name string) ([]byte, error) {
+	if b, ok := t.now[name]; ok {
+		return b, nil
+	}
+	return t.s.Read(name)
+}
+
+func (t *tx) put(name string, data []byte) error {
+	if _, ok := t.now[name]; !ok {
+		was, err := t.s.Read(name)
+		if err != nil {
+			return err
+		}
+		t.was[name] = was
+		t.order = append(t.order, name)
+	}
+	t.now[name] = data
+	return nil
+}
+
+func (t *tx) lines(name string) ([]Line, error) {
+	b, err := t.read(name)
+	return parse(b), err
+}
+
+func (t *tx) putLines(name string, ls []Line) error {
+	blank := true
+	var b strings.Builder
+	for _, l := range ls {
+		blank = blank && strings.TrimSpace(l.Raw) == ""
+		b.WriteString(l.Raw)
+		b.WriteByte('\n')
+	}
+	if blank {
+		return t.put(name, nil)
+	}
+	return t.put(name, []byte(b.String()))
+}
+
+func parse(b []byte) []Line {
+	if len(b) == 0 {
+		return nil
+	}
+	s := strings.ReplaceAll(string(b), "\r\n", "\n")
+	var out []Line
+	for _, raw := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+		out = append(out, ParseLine(raw))
+	}
+	return out
+}
+
+func (j *Journal) do(f func(*tx) error) (Undo, error) {
+	unlock, err := j.Store.Lock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	t := &tx{s: j.Store, now: map[string][]byte{}, was: map[string][]byte{}}
+	if err := f(t); err != nil {
+		return nil, err
+	}
+	var u Undo
+	for _, n := range t.order {
+		if bytes.Equal(t.now[n], t.was[n]) {
+			continue
+		}
+		if err := t.s.Write(n, t.now[n]); err != nil {
+			return u, err
+		}
+		u = append(u, Change{n, t.was[n], t.now[n]})
+	}
+	return u, nil
+}
+
+// Undo puts the pages back, unless one has changed since.
+func (j *Journal) Undo(u Undo) error {
+	_, err := j.do(func(t *tx) error {
+		for _, c := range u {
+			b, err := t.read(c.name)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(b, c.after) {
+				return ErrChanged
+			}
+		}
+		for i := len(u) - 1; i >= 0; i-- {
+			if err := t.put(u[i].name, u[i].before); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return err
+}
+
+// Day reads a page.
+func (j *Journal) Day(date string) ([]Line, error) {
+	b, err := j.Store.Read(dayFile(date))
+	return parse(b), err
+}
+
+// Days are the dates that have a page, oldest first.
+func (j *Journal) Days() ([]string, error) {
+	names, err := j.Store.List()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, n := range names {
+		if d, ok := strings.CutSuffix(n, ".txt"); ok && IsDate(d) {
+			out = append(out, d)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// Add puts lines at the end of a day.
+func (j *Journal) Add(date string, add ...Line) (Undo, error) {
+	return j.do(func(t *tx) error {
+		ls, err := t.lines(dayFile(date))
+		if err != nil {
+			return err
+		}
+		return t.putLines(dayFile(date), append(ls, add...))
+	})
+}
+
+func find(ls []Line, r Ref) (int, error) {
+	if r.Index >= 0 && r.Index < len(ls) && ls[r.Index].Raw == r.Raw {
+		return r.Index, nil
+	}
+	best := -1
+	for i, l := range ls {
+		if l.Raw == r.Raw && (best < 0 || abs(i-r.Index) < abs(best-r.Index)) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return 0, ErrChanged
+	}
+	return best, nil
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// Change rewrites one line of a day; a nil answer takes the line off the page.
+func (j *Journal) Change(r Ref, f func(Line) *Line) (Undo, error) {
+	return j.do(func(t *tx) error {
+		ls, err := t.lines(r.File)
+		if err != nil {
+			return err
+		}
+		i, err := find(ls, r)
+		if err != nil {
+			return err
+		}
+		if l := f(ls[i]); l != nil {
+			ls[i] = *l
+		} else {
+			ls = append(ls[:i], ls[i+1:]...)
+		}
+		return t.putLines(r.File, ls)
+	})
+}
+
+// Toggle ticks a task, or opens it again.
+func (j *Journal) Toggle(r Ref) (Undo, error) {
+	return j.Change(r, func(l Line) *Line {
+		switch l.Mark {
+		case Task:
+			l = l.Set(Done, l.Text)
+		case Done:
+			l = l.Set(Task, l.Text)
+		}
+		return &l
+	})
+}
+
+// MoveTo sends a task to a later day and leaves a > behind.
+func (j *Journal) MoveTo(r Ref, date string) (Undo, error) {
+	return j.do(func(t *tx) error {
+		if r.File == dayFile(date) {
+			return nil
+		}
+		ls, err := t.lines(r.File)
+		if err != nil {
+			return err
+		}
+		i, err := find(ls, r)
+		if err != nil {
+			return err
+		}
+		if ls[i].Mark != Task {
+			return errors.New("only an open task can move")
+		}
+		to, err := t.lines(dayFile(date))
+		if err != nil {
+			return err
+		}
+		if err := t.putLines(dayFile(date), append(to, NewLine(Task, ls[i].Text))); err != nil {
+			return err
+		}
+		ls[i] = ls[i].Set(Moved, ls[i].Text)
+		return t.putLines(r.File, ls)
+	})
+}
+
+// Roll brings every open task from the days before onto today's page. It's safe to run any number of times.
+func (j *Journal) Roll(today string) (int, error) {
+	days, err := j.Days()
+	if err != nil {
+		return 0, err
+	}
+	open := false
+	for _, d := range days {
+		if d >= today {
+			break
+		}
+		ls, err := j.Day(d)
+		if err != nil {
+			return 0, err
+		}
+		for _, l := range ls {
+			open = open || l.Mark == Task
+		}
+	}
+	if !open {
+		return 0, nil
+	}
+	n := 0
+	_, err = j.do(func(t *tx) error {
+		now, err := t.lines(dayFile(today))
+		if err != nil {
+			return err
+		}
+		// A task already open on today's page isn't written twice. If the last run stopped halfway, this is what
+		// keeps it to one copy.
+		have := map[string]int{}
+		for _, l := range now {
+			if l.Mark == Task {
+				have[l.Text]++
+			}
+		}
+		var come []Line
+		type page struct {
+			file  string
+			lines []Line
+		}
+		var from []page
+		for _, d := range days {
+			if d >= today {
+				break
+			}
+			ls, err := t.lines(dayFile(d))
+			if err != nil {
+				return err
+			}
+			hit := false
+			for i, l := range ls {
+				if l.Mark != Task {
+					continue
+				}
+				hit = true
+				if have[l.Text] > 0 {
+					have[l.Text]--
+				} else {
+					come = append(come, NewLine(Task, l.Text))
+				}
+				ls[i] = l.Set(Moved, l.Text)
+				n++
+			}
+			if hit {
+				from = append(from, page{dayFile(d), ls})
+			}
+		}
+		if err := t.putLines(dayFile(today), append(come, now...)); err != nil {
+			return err
+		}
+		for _, p := range from {
+			if err := t.putLines(p.file, p.lines); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n, err
+}
+
+// Moves counts how many days in a row a task has been moved on to reach this date, since it was last kept.
+func (j *Journal) Moves(date, text string) (int, error) {
+	days, err := j.Days()
+	if err != nil {
+		return 0, err
+	}
+	kept := ""
+	b, err := j.Store.Read(keptFile)
+	if err != nil {
+		return 0, err
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if d, t, ok := strings.Cut(l, " "); ok && t == text && d > kept {
+			kept = d
+		}
+	}
+	n := 0
+	for i := len(days) - 1; i >= 0; i-- {
+		if days[i] >= date {
+			continue
+		}
+		if days[i] < kept {
+			break
+		}
+		ls, err := j.Day(days[i])
+		if err != nil {
+			return 0, err
+		}
+		hit := false
+		for _, l := range ls {
+			hit = hit || l.Gone() && l.Text == text
+		}
+		if !hit {
+			break
+		}
+		n++
+	}
+	return n, nil
+}
+
+// Keep answers "keep it": the count starts again from this date.
+func (j *Journal) Keep(date, text string) (Undo, error) {
+	return j.do(func(t *tx) error {
+		b, err := t.read(keptFile)
+		if err != nil {
+			return err
+		}
+		return t.put(keptFile, append(append([]byte{}, b...), []byte(date+" "+text+"\n")...))
+	})
+}
+
+// Found is one line a project gathered.
+type Found struct {
+	Date string // empty for the scrap sheet
+	Ref  Ref
+	Line Line
+}
+
+// Project gathers a project's lines from every page, newest day first and the scrap sheet last. A task that moved on
+// shows once, where it is now.
+func (j *Journal) Project(name string) ([]Found, error) {
+	days, err := j.Days()
+	if err != nil {
+		return nil, err
+	}
+	var out []Found
+	for i := len(days) - 1; i >= 0; i-- {
+		ls, err := j.Day(days[i])
+		if err != nil {
+			return nil, err
+		}
+		for k, l := range ls {
+			if !l.Gone() && In(l.Text, name) {
+				out = append(out, Found{days[i], Ref{dayFile(days[i]), k, l.Raw}, l})
+			}
+		}
+	}
+	b, err := j.Store.Read(ScrapFile)
+	if err != nil {
+		return nil, err
+	}
+	for k, raw := range strings.Split(string(b), "\n") {
+		for _, c := range chunks([]rune(raw)) {
+			if text := string([]rune(raw)[c.from:c.to]); In(text, name) {
+				out = append(out, Found{"", Ref{ScrapFile, k, raw}, Line{Raw: raw, Text: Clean(text)}})
+			}
+		}
+	}
+	return out, nil
+}
+
+// ProjectNames lists every project, the most recently written about first.
+func (j *Journal) ProjectNames() ([]string, error) {
+	days, err := j.Days()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(text string) {
+		for _, p := range Projects(text) {
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	for i := len(days) - 1; i >= 0; i-- {
+		ls, err := j.Day(days[i])
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range ls {
+			if !l.Gone() {
+				add(l.Text)
+			}
+		}
+	}
+	b, err := j.Store.Read(ScrapFile)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		add(l)
+	}
+	return out, nil
+}
+
+// Scrap reads the scrap sheet.
+func (j *Journal) Scrap() (*Sheet, error) {
+	b, err := j.Store.Read(ScrapFile)
+	return ParseSheet(string(b)), err
+}
+
+// SaveScrap writes the sheet if the file still says what it said when it was read.
+func (j *Journal) SaveScrap(was string, s *Sheet) (Undo, error) {
+	return j.do(func(t *tx) error {
+		b, err := t.read(ScrapFile)
+		if err != nil {
+			return err
+		}
+		if string(b) != was {
+			return ErrChanged
+		}
+		if out := s.String(); out == "" {
+			return t.put(ScrapFile, nil)
+		} else {
+			return t.put(ScrapFile, []byte(out))
+		}
+	})
+}
+
+// Join makes two acts, one after the other, undo as one.
+func Join(a, b Undo) Undo {
+	out := append(Undo{}, a...)
+next:
+	for _, c := range b {
+		for i := range out {
+			if out[i].name == c.name {
+				out[i].after = c.after
+				continue next
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}

@@ -1,0 +1,391 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/mattn/go-runewidth"
+
+	"github.com/BrandonEssex/9mm_journal/journal"
+)
+
+var logo = [][]string{{
+	`     │     `,
+	`  ╭──┼──╮  `,
+	`──┤  •  ├──`,
+	`  ╰──┼──╯  `,
+	`     │     `,
+}, {
+	`┌─┬───────╮ `,
+	`│ │  9mm   )`,
+	`└─┴───────╯ `,
+}}
+
+func (m *Model) accent() string {
+	if m.Look == Rounds {
+		return yellow
+	}
+	return red
+}
+
+// View draws the screen, H lines of at most W cells.
+func (m *Model) View() string {
+	w, h := max(m.W, 10), max(m.H, 4)
+	if m.help {
+		return pad(m.helpPage(w), w, h)
+	}
+	out := []string{m.head(w), ""}
+	foot := m.foot(w)
+	if h < 9 {
+		out, foot = out[:1], foot[:1]
+	}
+	body := h - len(out) - len(foot)
+	if m.tab == scrap {
+		out = append(out, pad2(m.sheetView(w, body), body)...)
+	} else {
+		out = append(out, pad2(m.list(w, body), body)...)
+	}
+	return pad(append(out, foot...), w, h)
+}
+
+func pad2(ls []string, h int) []string {
+	for len(ls) < h {
+		ls = append(ls, "")
+	}
+	return ls[:max(h, 0)]
+}
+
+func pad(ls []string, w, h int) string {
+	ls = pad2(ls, h)
+	for i := range ls {
+		ls[i] = clip(ls[i], w)
+	}
+	return strings.Join(ls, "\n")
+}
+
+func (m *Model) head(w int) string {
+	tabs := m.tabs()
+	at := 0
+	for i, t := range tabs {
+		if t == m.tab {
+			at = i
+		}
+	}
+	gauge, gw := m.gauge()
+	if gw > 0 && w-gw < 40 {
+		gauge, gw = "", 0
+	}
+	room := w - 2 - gw
+	// Start far enough along that the open tab shows.
+	from := 0
+	size := func(a, b int) int {
+		n := 0
+		for _, t := range tabs[a : b+1] {
+			n += width(t) + 3
+		}
+		return n
+	}
+	for from < at && size(from, at) > room {
+		from++
+	}
+	s, used := " ", 0
+	for i := from; i < len(tabs); i++ {
+		t := fit(tabs[i], max(room-1, 4))
+		if used+width(t) > room {
+			break
+		}
+		if i == at {
+			s += paint(bold+";"+m.accent(), t)
+		} else {
+			s += paint(dim, t)
+		}
+		s += "   "
+		used += width(t) + 3
+	}
+	if gw > 0 {
+		s += strings.Repeat(" ", max(w-1-used-gw-1, 0)) + gauge
+	}
+	return s
+}
+
+// gauge is the day as a magazine: a round for each task, brass once it's spent.
+func (m *Model) gauge() (string, int) {
+	if m.Look != Rounds || m.tab != today {
+		return "", 0
+	}
+	left, spent := 0, 0
+	for _, it := range m.items {
+		switch it.line.Mark {
+		case journal.Task:
+			left++
+		case journal.Done:
+			spent++
+		}
+	}
+	if left+spent == 0 {
+		return "", 0
+	}
+	if left+spent > 15 {
+		s := fmt.Sprintf("%d of %d left", left, left+spent)
+		return paint(yellow, s), width(s)
+	}
+	return paint(yellow, strings.Repeat("▮", left)) + paint(dim, strings.Repeat("▯", spent)), left + spent
+}
+
+func (m *Model) mark(r rune) string {
+	switch r {
+	case journal.Plain:
+		return " "
+	case journal.Task:
+		if m.Look == Rounds {
+			return paint(yellow, "⁍")
+		}
+		return "•"
+	case journal.Event:
+		return paint(cyan, "○")
+	case journal.Note:
+		return paint(dim, "–")
+	}
+	return paint(dim, string(r))
+}
+
+func (m *Model) list(w, h int) []string {
+	var out []string
+	if m.tab == today {
+		name := m.dayName(m.date)
+		switch m.date {
+		case m.day:
+		case journal.AddDays(m.day, -1):
+			name += "  (yesterday)"
+		case journal.AddDays(m.day, 1):
+			name += "  (tomorrow)"
+		}
+		out = append(out, " "+paint(bold, fit(name, w-2)))
+		h--
+	}
+	if len(m.items) == 0 {
+		if h > 10 && m.date == m.day {
+			out = append(out, "")
+			for _, l := range logo[m.Look] {
+				if width(l)+4 < w {
+					out = append(out, "  "+paint(m.accent(), l))
+				}
+			}
+			out = append(out, "", "  Type something and press Enter.")
+		} else {
+			out = append(out, paint(dim, "   Nothing here."))
+		}
+		return out
+	}
+	var rows []string
+	first, last := 0, 0
+	for i, it := range m.items {
+		start := len(rows)
+		if it.head != "" {
+			if i > 0 {
+				rows = append(rows, "")
+			}
+			rows = append(rows, " "+paint(dim, fit(it.head, w-2)))
+			continue
+		}
+		in := min(width(strings.ReplaceAll(it.line.Pre, "\t", "    ")), w/3)
+		on := i == m.sel
+		base := ""
+		switch it.line.Mark {
+		case journal.Done, journal.Moved, journal.Scheduled:
+			base = dim
+		}
+		if on && base == "" {
+			base = bold
+		}
+		for k, s := range wrap(journal.Clean(it.line.Text), w-6-in) {
+			lead := "   "
+			mk := " "
+			if k == 0 {
+				mk = m.mark(it.line.Mark)
+				if on && m.Look == Crosshair {
+					lead = " " + paint(red, "⊕") + " "
+				} else if on {
+					lead = " " + paint(yellow, "▸") + " "
+				}
+			}
+			rows = append(rows, lead+strings.Repeat(" ", in)+mk+" "+words(s, base, m.accent()))
+		}
+		if on {
+			first, last = start, len(rows)
+		}
+	}
+	// Keep the picked line in sight, or the end of the page when nothing is picked.
+	if m.sel < 0 {
+		first, last = len(rows)-1, len(rows)
+		if m.tab != today {
+			first, last = 0, 1
+		}
+	}
+	m.top = min(max(m.top, last-h), max(first, 0))
+	m.top = max(min(m.top, len(rows)-h), 0)
+	return append(out, rows[m.top:min(m.top+h, len(rows))]...)
+}
+
+func (m *Model) foot(w int) []string {
+	var note string
+	switch {
+	case m.msg != "":
+		note = " " + paint(yellow, fit(m.msg, w-2))
+	case m.Asking():
+		tail := fmt.Sprintf(" has moved %d times.  ^k keep  ^l let go", m.asked)
+		if w < 64 {
+			note = fmt.Sprintf(" ^k keep or ^l let go, %d moves: %s", m.asked, journal.Clean(m.ask.line.Text))
+			note = paint(yellow, fit(note, w-1))
+		} else {
+			note = " " + paint(yellow, fit("“"+m.ask.line.Text+"”", w-2-width(tail))+tail)
+		}
+	}
+	if m.tab == scrap {
+		keys := "shift+arrows move words   ^t to today   ^z undo   tab next page   ? keys"
+		return []string{note, " " + paint(dim, fit(keys, w-2))}
+	}
+	keys := "- note   o event   +word project   ↑ pick a line   tab next page   ? keys"
+	switch {
+	case m.edit != nil:
+		keys = "enter save   esc leave it as it was"
+	case m.sel >= 0:
+		keys = "space done   > tomorrow   enter edit   ^d delete   ^z undo   esc back"
+	}
+	return []string{m.prompt(w), note, " " + paint(dim, fit(keys, w-2))}
+}
+
+// clip shortens a painted line. It only counts what shows.
+func clip(s string, w int) string {
+	n, esc := 0, false
+	for i, r := range s {
+		switch {
+		case esc:
+			esc = r != 'm'
+		case r == 0x1b:
+			esc = true
+		default:
+			n += runewidth.RuneWidth(r)
+			if n > w {
+				return s[:i] + "\x1b[0m"
+			}
+		}
+	}
+	return s
+}
+
+func (m *Model) prompt(w int) string {
+	lead := " " + paint(m.accent(), "›") + " "
+	room := max(w-5, 3)
+	from := 0
+	for from < m.cur && width(string(m.input[from:m.cur])) >= room {
+		from++
+	}
+	s, used := "", 0
+	for i := from; i < len(m.input); i++ {
+		rw := runewidth.RuneWidth(m.input[i])
+		if used+rw > room {
+			break
+		}
+		if i == m.cur {
+			s += paint(invert, string(m.input[i]))
+		} else {
+			s += string(m.input[i])
+		}
+		used += rw
+	}
+	if m.cur == len(m.input) && m.sel < 0 || m.cur == len(m.input) && len(m.input) > 0 {
+		s += paint(invert, " ")
+	}
+	return lead + s
+}
+
+func (m *Model) sheetView(w, h int) []string {
+	if m.sheet == nil || h < 1 {
+		return nil
+	}
+	w -= 2
+	m.ox = max(min(m.ox, m.cx), m.cx-w+1)
+	m.oy = max(min(m.oy, m.cy), m.cy-h+1)
+	p := m.held
+	if p == nil {
+		p = m.sheet.PieceAt(m.cx, m.cy)
+	}
+	blank := m.sheet.String() == ""
+	var out []string
+	for y := m.oy; y < m.oy+h; y++ {
+		line := " "
+		// The words around a +project share its color.
+		hot := map[int]bool{}
+		if y < len(m.sheet.Rows) {
+			row := m.sheet.Rows[y]
+			for i := 0; i < len(row); i++ {
+				if row[i] == '+' && (i == 0 || row[i-1] == ' ') {
+					k := i
+					for k < len(row) && row[k] != ' ' {
+						k++
+					}
+					if len(journal.Projects(string(row[i:k]))) > 0 {
+						for x := i; x < k; x++ {
+							hot[x] = true
+						}
+					}
+				}
+			}
+		}
+		used := 0
+		for x := m.ox; used < w; x++ {
+			r := m.sheet.At(x, y)
+			rw := max(runewidth.RuneWidth(r), 1)
+			if used+rw > w {
+				break
+			}
+			used += rw
+			cell := string(r)
+			switch {
+			case x == m.cx && y == m.cy && r == ' ' && m.Look == Crosshair:
+				cell = paint(red, "┼")
+			case x == m.cx && y == m.cy:
+				cell = paint(invert, cell)
+			case !m.sheet.Written(x, y) && m.Look == Crosshair && y == m.cy && near(x-m.cx, 9):
+				cell = paint(dim, "─")
+			case !m.sheet.Written(x, y) && m.Look == Crosshair && x == m.cx && near(y-m.cy, 4):
+				cell = paint(dim, "│")
+			case hot[x]:
+				cell = paint(m.accent(), cell)
+			case p.Covers(x, y):
+				cell = paint(bold, cell)
+			}
+			line += cell
+		}
+		if blank && y == m.oy+min(6, h-1) {
+			line = paint(dim, "   Type anywhere. Arrows move the crosshair.")
+			if m.Look == Rounds {
+				line = paint(dim, "   Type anywhere. Arrows move the cursor.")
+			}
+			line = clip(line, w)
+		}
+		out = append(out, strings.TrimRight(line, " "))
+	}
+	return out
+}
+
+func near(d, n int) bool { return d >= -n && d <= n }
+
+func (m *Model) helpPage(w int) []string {
+	rows := []string{" " + paint(bold, "9mm") + "  a bullet journal on scrap paper", ""}
+	part := func(name string, keys ...string) {
+		rows = append(rows, " "+paint(m.accent(), name))
+		for i := 0; i < len(keys); i += 2 {
+			rows = append(rows, "   "+keys[i]+strings.Repeat(" ", max(16-width(keys[i]), 1))+paint(dim, fit(keys[i+1], w-20)))
+		}
+	}
+	if m.tab == scrap {
+		part("Scrap sheet", "arrows", "go anywhere and type", "shift+arrows", "move the words you're on", "^t", "copy them to today", "^d", "delete them")
+	} else {
+		part("Write", "words", "a task", "- words", "a note", "o words", "an event", "+word", "put the line in a project")
+		part("Pick a line with ↑ ↓", "space", "done, or not done", ">", "move it to tomorrow", "enter", "change it", "^d", "delete it")
+	}
+	part("Anywhere", "tab", "next page", "← →", "the day before or after", "^z", "undo", "^c", "quit")
+	return append(rows, "", paint(dim, " Any key closes this."))
+}
