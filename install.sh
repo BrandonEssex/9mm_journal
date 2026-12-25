@@ -1,0 +1,60 @@
+#!/bin/sh
+# Puts 9mm on a Mac or a Linux machine. No sudo: it goes in ~/.local/bin, or where BIN says.
+set -eu
+
+from=${FROM:-https://github.com/BrandonEssex/9mm_journal/releases/latest/download}
+bin=${BIN:-$HOME/.local/bin}
+
+no() { echo "9mm: $1" >&2; exit 1; }
+
+case $(uname -s) in
+  Darwin) os=darwin ;;
+  Linux) os=linux ;;
+  *) no "there's no build for $(uname -s) yet" ;;
+esac
+case $(uname -m) in
+  arm64 | aarch64) cpu=arm64 ;;
+  x86_64 | amd64) cpu=amd64 ;;
+  *) no "there's no build for $(uname -m) yet" ;;
+esac
+file=9mm_${os}_$cpu.tar.gz
+
+if command -v curl >/dev/null; then
+  get() { curl -fsSL "$1" -o "$2"; }
+elif command -v wget >/dev/null; then
+  get() { wget -qO "$2" "$1"; }
+else
+  no "this needs curl or wget"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+get "$from/$file" "$tmp/$file" || no "couldn't download $file"
+get "$from/checksums.txt" "$tmp/checksums.txt" || no "couldn't download the checksums"
+
+want=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/checksums.txt")
+if command -v sha256sum >/dev/null; then
+  got=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
+else
+  got=$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1)
+fi
+[ -n "$want" ] && [ "$want" = "$got" ] || no "the download doesn't match its checksum, so nothing was installed"
+
+tar -xzf "$tmp/$file" -C "$tmp" 9mm
+mkdir -p "$bin"
+# A new file each time: a Mac won't run a program that was written over in place.
+rm -f "$bin/9mm"
+mv "$tmp/9mm" "$bin/9mm"
+chmod 755 "$bin/9mm"
+"$bin/9mm" --version
+
+case ":$PATH:" in
+  *":$bin:"*) echo "Type 9mm to open it." ;;
+  *)
+    rc=.profile
+    case ${SHELL:-} in */zsh) rc=.zprofile ;; */bash) [ "$os" = darwin ] && rc=.bash_profile ;; esac
+    echo "It's in $bin, which your terminal doesn't look in yet. Paste this, then type 9mm:"
+    echo
+    echo "  echo 'export PATH=\"$bin:\$PATH\"' >> ~/$rc && . ~/$rc"
+    ;;
+esac

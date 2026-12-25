@@ -2,33 +2,27 @@
 
 A bullet journal on scrap paper, for the terminal.
 
-```
- today   scrap   +kitchen   +newsletter                    ▮▮▮▯
+![Adding a task, a note and an event, ticking one off, moving words on the scrap sheet, and a project page that filled itself in](docs/9mm.gif)
 
- Tuesday, January 5
-   ▬▸ return the library books
- ▌ ▬▸ call the plumber +kitchen
-   ▬▸ fix the tap +kitchen
-   ○  2:00 dentist
-   ▬  pick a photo +newsletter                               │
-   –  the tap drips more when it's cold +kitchen           ──△──
-                                                             │
- ›
-```
+Open it and type. Put `+kitchen` on any line and the kitchen page fills itself in. What you don't finish follows you to
+the next day, and after three moves it asks whether to keep it or let it go.
 
-Open it and type. Put `+kitchen` on any line and the kitchen page fills itself in. What you don't finish follows you
-to the next day, and after three moves it asks whether to keep it or let it go. On screen a task is a round, a done one
-is spent brass, and the magazine in the corner counts what's left.
+A task is a round, a done one is spent brass, and the magazine in the corner counts what's left today.
 
 9mm: a bullet, and the space between two lines on notebook paper.
 
 ## Install
 
-With Go 1.24 or newer:
+Mac or Linux:
 
 ```
-go install github.com/BrandonEssex/9mm_journal/cmd/9mm@latest
+curl -fsSL https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.sh | sh
 ```
+
+It needs no sudo, checks the download, and puts one file in `~/.local/bin`. [Read it first](install.sh) if you like. To
+remove 9mm, delete that file. Your pages stay.
+
+Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9mm@latest`
 
 ## Use
 
@@ -45,19 +39,10 @@ you move it.
 
 ## Your pages are yours
 
-They're plain text in `~/9mm_journal`: one file a day, and `scrap.txt`. Edit them with anything. No account, no sync,
-no network. To keep them somewhere else, set `JOURNAL_9MM` to a folder.
+They're plain text in `~/9mm_journal`: one file a day, and `scrap.txt`. No account, no sync, no network. Edit them with
+anything. To keep them somewhere else, set `JOURNAL_9MM` to a folder.
 
-In the files:
-
-| mark | means |
-|---|---|
-| `•` | to do (`*` works too) |
-| `x` | done |
-| `>` | moved to a later day |
-| `○` | event (`o` works too) |
-| `–` | note (`-` works too) |
-
-## About
+[FORMAT.md](FORMAT.md) says exactly how the files work, so your own scripts can use them. [SCOPE.md](SCOPE.md) says what
+9mm leaves out on purpose.
 
 Part of this project was made with AI. MIT license.
