@@ -169,7 +169,6 @@ func TestAnyKeys(t *testing.T) {
 		for k, v := range f.Files {
 			first[k] = string(v)
 		}
-		m.Look = r.Intn(2)
 		hop := r.Intn(2) == 0
 		for i := 0; i < 250; i++ {
 			switch n := r.Intn(12); {

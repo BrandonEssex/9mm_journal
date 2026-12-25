@@ -34,7 +34,7 @@ func main() {
 			return nil
 		}),
 		"view": js.FuncOf(func(_ js.Value, a []js.Value) any {
-			m.W, m.H, m.Look = a[0].Int(), a[1].Int(), a[2].Int()
+			m.W, m.H = a[0].Int(), a[1].Int()
 			return m.View()
 		}),
 		"page":   js.FuncOf(func(js.Value, []js.Value) any { return m.Tab() }),

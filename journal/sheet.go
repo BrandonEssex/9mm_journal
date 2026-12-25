@@ -103,12 +103,6 @@ func (s *Sheet) chunkAt(x, y int) (chunk, bool) {
 	return chunk{}, false
 }
 
-// Written says whether a spot is in some words, the single spaces between them included.
-func (s *Sheet) Written(x, y int) bool {
-	_, ok := s.chunkAt(x, y)
-	return ok
-}
-
 // Type writes one character. On empty paper it fills the spot; inside words it makes room.
 func (s *Sheet) Type(x, y int, r rune) {
 	if s.At(x, y) == ' ' && r != ' ' {

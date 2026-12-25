@@ -9,23 +9,48 @@ import (
 	"github.com/BrandonEssex/9mm_journal/journal"
 )
 
-var logo = [][]string{{
-	`     │     `,
-	`  ╭──┼──╮  `,
-	`──┤  •  ├──`,
-	`  ╰──┼──╯  `,
-	`     │     `,
-}, {
-	`┌─┬───────╮ `,
-	`│ │  9mm   )`,
-	`└─┴───────╯ `,
-}}
+const accent = yellow
 
-func (m *Model) accent() string {
-	if m.Look == Rounds {
-		return yellow
+// sight is the mark in the corner: a crosshair with a small prism where the lines meet. The light comes in on the left
+// and goes out in colors.
+func sight() [3]string {
+	return [3]string{
+		"  " + paint(dim, "│") + "  ",
+		paint(dim, "──") + paint(bold, "△") + paint(yellow, "─") + paint(cyan, "─"),
+		"  " + paint(red, "│") + "  ",
 	}
-	return red
+}
+
+// corner puts the sight at the bottom right of the page, if nothing is written there.
+func corner(ls []string, w int) {
+	if w < 30 || len(ls) < 9 {
+		return
+	}
+	at := ls[len(ls)-3:]
+	for _, l := range at {
+		if seen(l) > w-9 {
+			return
+		}
+	}
+	for i, s := range sight() {
+		at[i] += strings.Repeat(" ", w-7-seen(at[i])) + s
+	}
+}
+
+// seen is how many cells a painted line fills.
+func seen(s string) int {
+	n, esc := 0, false
+	for _, r := range s {
+		switch {
+		case esc:
+			esc = r != 'm'
+		case r == 0x1b:
+			esc = true
+		default:
+			n += runewidth.RuneWidth(r)
+		}
+	}
+	return n
 }
 
 // View draws the screen, H lines of at most W cells.
@@ -45,6 +70,7 @@ func (m *Model) View() string {
 	} else {
 		out = append(out, pad2(m.list(w, body), body)...)
 	}
+	corner(out[len(out)-max(body, 0):], w)
 	return pad(append(out, foot...), w, h)
 }
 
@@ -95,7 +121,7 @@ func (m *Model) head(w int) string {
 			break
 		}
 		if i == at {
-			s += paint(bold+";"+m.accent(), t)
+			s += paint(bold+";"+accent, t)
 		} else {
 			s += paint(dim, t)
 		}
@@ -110,7 +136,7 @@ func (m *Model) head(w int) string {
 
 // gauge is the day as a magazine: a round for each task, brass once it's spent.
 func (m *Model) gauge() (string, int) {
-	if m.Look != Rounds || m.tab != today {
+	if m.tab != today {
 		return "", 0
 	}
 	left, spent := 0, 0
@@ -132,21 +158,21 @@ func (m *Model) gauge() (string, int) {
 	return paint(yellow, strings.Repeat("▮", left)) + paint(dim, strings.Repeat("▯", spent)), left + spent
 }
 
-func (m *Model) mark(r rune) string {
+// mark draws what starts a line, two cells wide. A task is a round; done, the brass is left.
+func mark(r rune) string {
 	switch r {
 	case journal.Plain:
-		return " "
+		return "  "
 	case journal.Task:
-		if m.Look == Rounds {
-			return paint(yellow, "⁍")
-		}
-		return "•"
+		return paint(yellow, "▬") + "▸"
+	case journal.Done:
+		return paint(dim, "▬ ")
 	case journal.Event:
-		return paint(cyan, "○")
+		return paint(cyan, "○ ")
 	case journal.Note:
-		return paint(dim, "–")
+		return paint(dim, "– ")
 	}
-	return paint(dim, string(r))
+	return paint(dim, string(r)+" ")
 }
 
 func (m *Model) list(w, h int) []string {
@@ -165,12 +191,6 @@ func (m *Model) list(w, h int) []string {
 	}
 	if len(m.items) == 0 {
 		if h > 10 && m.date == m.day {
-			out = append(out, "")
-			for _, l := range logo[m.Look] {
-				if width(l)+4 < w {
-					out = append(out, "  "+paint(m.accent(), l))
-				}
-			}
 			out = append(out, "", "  Type something and press Enter.")
 		} else {
 			out = append(out, paint(dim, "   Nothing here."))
@@ -198,18 +218,15 @@ func (m *Model) list(w, h int) []string {
 		if on && base == "" {
 			base = bold
 		}
-		for k, s := range wrap(journal.Clean(it.line.Text), w-6-in) {
-			lead := "   "
-			mk := " "
-			if k == 0 {
-				mk = m.mark(it.line.Mark)
-				if on && m.Look == Crosshair {
-					lead = " " + paint(red, "⊕") + " "
-				} else if on {
-					lead = " " + paint(yellow, "▸") + " "
-				}
+		for k, s := range wrap(journal.Clean(it.line.Text), w-7-in) {
+			lead, mk := "   ", "  "
+			if on {
+				lead = " " + paint(yellow, "▌") + " "
 			}
-			rows = append(rows, lead+strings.Repeat(" ", in)+mk+" "+words(s, base, m.accent()))
+			if k == 0 {
+				mk = mark(it.line.Mark)
+			}
+			rows = append(rows, lead+strings.Repeat(" ", in)+mk+" "+words(s, base, accent))
 		}
 		if on {
 			first, last = start, len(rows)
@@ -275,7 +292,7 @@ func clip(s string, w int) string {
 }
 
 func (m *Model) prompt(w int) string {
-	lead := " " + paint(m.accent(), "›") + " "
+	lead := " " + paint(accent, "›") + " "
 	room := max(w-5, 3)
 	from := 0
 	for from < m.cur && width(string(m.input[from:m.cur])) >= room {
@@ -343,26 +360,17 @@ func (m *Model) sheetView(w, h int) []string {
 			used += rw
 			cell := string(r)
 			switch {
-			case x == m.cx && y == m.cy && r == ' ' && m.Look == Crosshair:
-				cell = paint(red, "┼")
 			case x == m.cx && y == m.cy:
 				cell = paint(invert, cell)
-			case !m.sheet.Written(x, y) && m.Look == Crosshair && y == m.cy && near(x-m.cx, 9):
-				cell = paint(dim, "─")
-			case !m.sheet.Written(x, y) && m.Look == Crosshair && x == m.cx && near(y-m.cy, 4):
-				cell = paint(dim, "│")
 			case hot[x]:
-				cell = paint(m.accent(), cell)
+				cell = paint(accent, cell)
 			case p.Covers(x, y):
 				cell = paint(bold, cell)
 			}
 			line += cell
 		}
 		if blank && y == m.oy+min(6, h-1) {
-			line = paint(dim, "   Type anywhere. Arrows move the crosshair.")
-			if m.Look == Rounds {
-				line = paint(dim, "   Type anywhere. Arrows move the cursor.")
-			}
+			line = paint(dim, "   Type anywhere. Arrows move the cursor.")
 			line = clip(line, w)
 		}
 		out = append(out, strings.TrimRight(line, " "))
@@ -370,12 +378,10 @@ func (m *Model) sheetView(w, h int) []string {
 	return out
 }
 
-func near(d, n int) bool { return d >= -n && d <= n }
-
 func (m *Model) helpPage(w int) []string {
 	rows := []string{" " + paint(bold, "9mm") + "  a bullet journal on scrap paper", ""}
 	part := func(name string, keys ...string) {
-		rows = append(rows, " "+paint(m.accent(), name))
+		rows = append(rows, " "+paint(accent, name))
 		for i := 0; i < len(keys); i += 2 {
 			rows = append(rows, "   "+keys[i]+strings.Repeat(" ", max(16-width(keys[i]), 1))+paint(dim, fit(keys[i+1], w-20)))
 		}

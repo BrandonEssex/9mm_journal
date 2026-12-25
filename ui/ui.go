@@ -18,12 +18,6 @@ type Key struct {
 	Paste bool
 }
 
-// Looks: one is a crosshair, the other a magazine of rounds.
-const (
-	Crosshair = iota
-	Rounds
-)
-
 const (
 	today = "today"
 	scrap = "scrap"
@@ -39,7 +33,6 @@ type Model struct {
 	J    *journal.Journal
 	Now  func() time.Time
 	W, H int
-	Look int
 	Quit bool
 
 	tab      string // today, scrap, or a +project
