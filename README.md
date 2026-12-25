@@ -1,6 +1,6 @@
 # 9mm_journal
 
-A bullet journal on scrap paper, for the terminal.
+A bullet journal on scrap paper, for the terminal. [Try it in the browser](https://bessex.dev/9mm).
 
 ![Adding a task, a note and an event, ticking one off, moving words on the scrap sheet, and a project page that filled itself in](docs/9mm.gif)
 
