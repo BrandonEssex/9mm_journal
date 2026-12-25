@@ -11,13 +11,12 @@ import (
 
 const accent = yellow
 
-// sight is the mark in the corner: a crosshair with a small prism where the lines meet. The light comes in on the left
-// and goes out in colors.
+// sight is the mark in the corner: a crosshair with a small crystal where the lines meet.
 func sight() [3]string {
 	return [3]string{
 		"  " + paint(dim, "│") + "  ",
-		paint(dim, "──") + paint(bold, "△") + paint(yellow, "─") + paint(cyan, "─"),
-		"  " + paint(red, "│") + "  ",
+		paint(dim, "──") + paint(cyan, "◆") + paint(dim, "──"),
+		"  " + paint(dim, "│") + "  ",
 	}
 }
 

@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="88" alt="">
+
 # 9mm_journal
 
 A bullet journal on scrap paper, for the terminal. [Try it in the browser](https://bessex.dev/9mm).
