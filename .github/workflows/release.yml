@@ -55,6 +55,15 @@ jobs:
       - run: |
           "$HOME/.local/bin/9mm" it works +install
           "$HOME/.local/bin/9mm" +install
+  windows:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - run: |
+          irm "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/main/install.ps1" | iex
+          9mm it works +install
+          9mm +install
+        shell: powershell
   brew:
     needs: release
     strategy:
