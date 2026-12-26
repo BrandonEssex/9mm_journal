@@ -48,7 +48,8 @@ func (d *Dir) Read(name string) ([]byte, error) {
 	if s, ok := d.seen[name]; ok && s.mod.Equal(st.ModTime()) && s.size == st.Size() && time.Since(s.mod) > 2*time.Second {
 		return s.data, nil
 	}
-	data, err := os.ReadFile(d.file(name))
+	var data []byte
+	err = again(func() (err error) { data, err = os.ReadFile(d.file(name)); return })
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +68,7 @@ func (d *Dir) Write(name string, data []byte) error {
 		path = real
 	}
 	if data == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := again(func() error { return os.Remove(path) }); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		return nil
@@ -94,7 +95,7 @@ func (d *Dir) Write(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return again(func() error { return os.Rename(tmp.Name(), path) })
 }
 
 func (d *Dir) List() ([]string, error) {

@@ -1,5 +1,10 @@
 # What changed
 
+## v0.1.2
+
+- **Windows:** `irm https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.ps1 | iex` in PowerShell.
+- **Done:** `9mm --done tap` ticks off a task without opening the app.
+
 ## v0.1.1
 
 - **Find:** `ctrl+f` looks through every page and the scrap sheet as you type, and `enter` opens the page. `9mm --find tap` prints the same.

@@ -30,7 +30,8 @@ One line for each thing. A line is some spaces, a mark, one space, and words.
 - Write the marks in the first column.
 - A line with no mark is plain text. Keep it as it is, blank lines too.
 - Don't rewrite lines you didn't change, not even `*` to `•`.
-- Lines end with `\n`. A page with `\r\n` can be read, and gets `\n` when it's next written.
+- Lines end with `\n`. A page with `\r\n`, or with a byte order mark at the start, can be read, and loses both when it's
+  next written.
 - When the last words leave a page, delete the file.
 
 What's on the screen can look different. 9mm draws a task as a round, but the file says `•`.
@@ -77,7 +78,7 @@ line is the left edge. Where something is on the sheet is where it is in the fil
 
 To change a page:
 
-1. Take an exclusive `flock` on `.lock`, making the file if needed.
+1. Take an exclusive `flock` on `.lock`, making the file if needed. On Windows, that's `LockFileEx` on its first byte.
 2. Read the page again. If the line you meant to change isn't there, stop and say so.
 3. Write the whole new page to a temporary file in the same folder, with a name that starts with `.`.
 4. Rename it over the old one.
@@ -86,10 +87,11 @@ To change a page:
 Reading needs no lock, because a rename swaps the whole page at once. Look at the files again before showing them as
 current; 9mm looks every two seconds.
 
-Some network folders and Windows have no `flock`. There, steps 2 to 4 still keep a page whole, but two changes in the
-same moment can leave only the second.
+Some network folders can't lock. There, steps 2 to 4 still keep a page whole, but two changes in the same
+moment can leave only the second.
 
-New files are readable by their owner only (mode 600), and a file that exists keeps the mode it has.
+New files are readable by their owner only (mode 600), and a file that exists keeps the mode it has. Windows
+uses the folder's own permissions.
 
 ## From Go
 

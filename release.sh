@@ -11,8 +11,15 @@ for t in darwin_arm64 darwin_amd64 linux_arm64 linux_amd64; do
   tar -C "dist/$t" --owner=0 --group=0 -czf "dist/9mm_$t.tar.gz" 9mm LICENSE
   rm -r "dist/$t"
 done
+for t in windows_amd64 windows_arm64; do
+  mkdir "dist/$t"
+  GOOS=${t%_*} GOARCH=${t#*_} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$v" -o "dist/$t/9mm.exe" ./cmd/9mm
+  cp LICENSE "dist/$t/"
+  (cd "dist/$t" && zip -qX "../9mm_$t.zip" 9mm.exe LICENSE)
+  rm -r "dist/$t"
+done
 cd dist
-sha256sum 9mm_*.tar.gz > checksums.txt
+sha256sum 9mm_*.tar.gz 9mm_*.zip > checksums.txt
 cat checksums.txt
 
 # The Homebrew formula follows the release. A Ruby class can't start with a digit, so it's ninemm.
