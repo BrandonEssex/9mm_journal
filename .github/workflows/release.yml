@@ -66,5 +66,5 @@ jobs:
       - run: |
           export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin"
           brew tap brandonessex/9mm "https://github.com/$GITHUB_REPOSITORY"
-          brew install 9mm
+          brew install brandonessex/9mm/9mm
           9mm --version
