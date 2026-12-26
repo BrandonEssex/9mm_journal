@@ -36,7 +36,7 @@ jobs:
       - run: |
           export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin"
           brew tap brandonessex/9mm "$PWD"
-          brew install brandonessex/9mm/9mm
+          brew install brandonessex/9mm/ninemm
           9mm --version
-          brew test 9mm
+          brew test brandonessex/9mm/ninemm
           brew style brandonessex/9mm
