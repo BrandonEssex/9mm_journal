@@ -1,7 +1,7 @@
 name: test
 on:
   push:
-    branches: [main, next]
+    branches: [main, next, 'cycle-*']
   pull_request:
 permissions:
   contents: read
@@ -19,7 +19,44 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./journal ./ui ./cmd/...
       - run: go test ./...
-      - run: GOOS=js GOARCH=wasm go build -o /dev/null ./web
+      - run: go build -o web.wasm ./web
+        env: {GOOS: js, GOARCH: wasm}
+
+  # Windows: the tests, and the files a release would carry, put on with the installer. Everything on main has been
+  # through here on its way.
+  build:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sh release.sh v0.0.0
+      - uses: actions/upload-artifact@v4
+        with: {name: dist, path: dist}
+  windows:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: dist}
+      - run: ${{ matrix.shell }} -NoProfile -File .github/windows.ps1
+      - if: matrix.shell == 'pwsh'
+        run: |
+          go vet ./journal ./ui ./cmd/...
+          if ($LASTEXITCODE) { exit 1 }
+          go test ./...
+          if ($LASTEXITCODE) { exit 1 }
+          pip install pywinpty==2.0.14 pyte==0.8.2
+          go build -o 9mm.exe ./cmd/9mm
+          python .github/windows_screen.py "$pwd\9mm.exe"
+        env: {PYTHONUTF8: 1}
 
   # The formula always points at the version that's out, so it can be tried before the next one is.
   brew:
