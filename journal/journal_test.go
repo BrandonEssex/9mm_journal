@@ -310,3 +310,21 @@ func TestFind(t *testing.T) {
 		t.Error(found[1])
 	}
 }
+
+// Notepad can leave a mark at the start of a file.
+func TestByteOrderMark(t *testing.T) {
+	m := NewMem()
+	m.Files["2027-01-05.txt"] = []byte("\ufeff• milk\r\n• eggs\r\n")
+	m.Files["scrap.txt"] = []byte("\ufefftap\r\n")
+	j := &Journal{Store: m}
+	ls, _ := j.Lines("2027-01-05")
+	if len(ls) != 2 || ls[0].Line.Mark != Task {
+		t.Fatal(ls)
+	}
+	if _, err := j.Toggle(ls[0].Ref); err != nil || string(m.Files["2027-01-05.txt"]) != "x milk\n• eggs\n" {
+		t.Errorf("%v %q", err, m.Files["2027-01-05.txt"])
+	}
+	if s, _ := j.Scrap(); s.Text(0, 0) != "tap" {
+		t.Errorf("%q", s.Text(0, 0))
+	}
+}
