@@ -28,6 +28,7 @@ const usage = `9mm: a bullet journal on scrap paper
   9mm o 2:00 dentist           add an event
   9mm +kitchen                 show a project
 
+  --done WORDS tick off the task that has these words
   --today      print today's page
   --week       print this week
   --find WORDS print the lines that have these words
@@ -91,7 +92,7 @@ flags:
 		case "--today", "--week", "--scrap", "--projects":
 			show, args = a, args[1:]
 			continue
-		case "--find":
+		case "--find", "--done":
 			show, args = a, args[1:]
 			break flags
 		case "--":
@@ -108,10 +109,10 @@ flags:
 	j := &journal.Journal{Store: journal.NewDir(dir)}
 	today := journal.Date(time.Now())
 	text := strings.Join(args, " ")
-	if show == "--find" && strings.TrimSpace(text) == "" {
-		return fmt.Errorf("--find needs a word to look for")
+	if (show == "--find" || show == "--done") && strings.TrimSpace(text) == "" {
+		return fmt.Errorf("%s needs a word to look for", show)
 	}
-	if show != "" && show != "--find" && len(args) > 0 {
+	if show != "" && show != "--find" && show != "--done" && len(args) > 0 {
 		return fmt.Errorf("%s stands on its own", show)
 	}
 	if len(args) == 0 && show == "" && tty(in) && tty(out) {
@@ -141,6 +142,8 @@ flags:
 		}
 		list(all, out)
 		return nil
+	case show == "--done":
+		return done(j, today, text, out)
 	case show == "--find":
 		found, err := j.Find(text)
 		if err == nil && len(found) == 0 {
@@ -211,6 +214,39 @@ func project(j *journal.Journal, name string, out io.Writer) error {
 	}
 	list(found, out)
 	return nil
+}
+
+// done ticks off the one open task on today's page that has these words. When more than one does, it ticks none.
+func done(j *journal.Journal, today, text string, out io.Writer) error {
+	ls, err := j.Lines(today)
+	if err != nil {
+		return err
+	}
+	var open, same []journal.Found
+	for _, f := range ls {
+		if f.Line.Mark != journal.Task || !journal.Has(f.Line.Text, text) {
+			continue
+		}
+		open = append(open, f)
+		if strings.EqualFold(f.Line.Text, strings.TrimSpace(text)) {
+			same = append(same, f)
+		}
+	}
+	if len(same) > 0 {
+		open = same[:1] // all of its words were given
+	}
+	switch len(open) {
+	case 0:
+		return fmt.Errorf("no open task today says %s", journal.Clean(text))
+	case 1:
+		if _, err := j.Toggle(open[0].Ref); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, open[0].Line.Set(journal.Done, open[0].Line.Text).Raw)
+		return nil
+	}
+	list(open, out)
+	return fmt.Errorf("%d tasks say %s, so none is ticked", len(open), journal.Clean(text))
 }
 
 // list prints lines under the day they're on.

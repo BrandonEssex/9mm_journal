@@ -109,11 +109,14 @@ func (t *tx) putLines(name string, ls []Line) error {
 	return t.put(name, []byte(b.String()))
 }
 
+// bom is what some Windows programs put at the start of a text file.
+const bom = "\ufeff"
+
 func parse(b []byte) []Line {
 	if len(b) == 0 {
 		return nil
 	}
-	s := strings.ReplaceAll(string(b), "\r\n", "\n")
+	s := strings.ReplaceAll(strings.TrimPrefix(string(b), bom), "\r\n", "\n")
 	var out []Line
 	for _, raw := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
 		out = append(out, ParseLine(raw))
@@ -490,21 +493,23 @@ func (j *Journal) Project(name string) ([]Found, error) {
 	return j.gather(func(text string) bool { return In(text, name) })
 }
 
-// Find gathers the lines that have every one of these words, or parts of words, in any order and any case.
+// Find gathers the lines that have these words.
 func (j *Journal) Find(words string) ([]Found, error) {
-	ws := strings.Fields(strings.ToLower(Clean(words)))
-	if len(ws) == 0 {
+	if strings.TrimSpace(Clean(words)) == "" {
 		return nil, nil
 	}
-	return j.gather(func(text string) bool {
-		text = strings.ToLower(text)
-		for _, w := range ws {
-			if !strings.Contains(text, w) {
-				return false
-			}
+	return j.gather(func(text string) bool { return Has(text, words) })
+}
+
+// Has says whether a line has every one of these words, or parts of words, in any order and any case.
+func Has(text, words string) bool {
+	text = strings.ToLower(text)
+	for _, w := range strings.Fields(strings.ToLower(Clean(words))) {
+		if !strings.Contains(text, w) {
+			return false
 		}
-		return true
-	})
+	}
+	return true
 }
 
 // ProjectNames lists every project, the most recently written about first.

@@ -12,6 +12,7 @@ type chunk struct{ from, to int } // to is one past the end
 
 func ParseSheet(s string) *Sheet {
 	sh := &Sheet{}
+	s = strings.TrimPrefix(s, bom)
 	if s == "" {
 		return sh
 	}

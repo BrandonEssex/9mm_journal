@@ -31,6 +31,15 @@ brew install brandonessex/9mm/ninemm
 The first way needs no sudo, checks the download, and puts one file in `~/.local/bin`. [Read it first](install.sh) if
 you like. To remove 9mm, delete that file. Your pages stay.
 
+Windows, in PowerShell:
+
+```
+irm https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.ps1 | iex
+```
+
+It needs no admin, checks the download, puts `9mm.exe` in `%LOCALAPPDATA%\Programs\9mm`, and adds that folder to your
+PATH. [Read it first](install.ps1) if you like. It looks best in Windows Terminal.
+
 Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9mm@latest`
 
 ## Use
@@ -40,6 +49,7 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 9mm fix the tap +kitchen     add a task from anywhere
 9mm - it drips               a note
 9mm o 2:00 dentist           an event
+9mm --done tap               tick off a task
 9mm +kitchen                 show a project
 9mm --week                   print this week
 9mm --find tap               find a line
