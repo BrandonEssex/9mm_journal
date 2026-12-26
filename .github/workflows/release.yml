@@ -1,32 +1,48 @@
-# Run by hand from the Actions tab. Tests, builds and publishes a release, then installs it on a clean Mac and a clean
-# Linux machine with the line from the README.
+# Run by hand from the Actions tab, with nothing to fill in. It takes the next branch, publishes it as the version at
+# the top of CHANGELOG.md, and makes it main. Then it installs that on a clean Mac and a clean Linux machine, with the
+# lines from the README.
+#
+# A change to a file in .github/workflows has to be on main already, because this job isn't allowed to push one.
 name: release
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: Version
-        required: true
-        default: v0.1.0
 permissions:
   contents: read
+concurrency: release
 jobs:
   release:
-    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: next
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Which version
+        run: |
+          v=$(sed -n 's/^## \(v[0-9.]*\).*/\1/p' CHANGELOG.md | head -1)
+          test -n "$v"
+          if git rev-parse -q --verify "refs/tags/$v"; then echo "$v is already out"; exit 1; fi
+          git merge-base --is-ancestor origin/main HEAD || { echo "next is behind main"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - run: go vet ./journal ./ui ./cmd/...
       - run: go test ./...
       - run: sh release.sh "$VERSION"
-      - run: gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Homebrew: $VERSION" Formula
+          git push origin HEAD:next
+          awk '/^## /{n++; next} n==1' CHANGELOG.md > /tmp/notes.md
+          gh release create "$VERSION" dist/* --target "$(git rev-parse HEAD)" --title "$VERSION" --notes-file /tmp/notes.md
+          git push origin HEAD:main
   install:
     needs: release
     strategy:
@@ -39,3 +55,16 @@ jobs:
       - run: |
           "$HOME/.local/bin/9mm" it works +install
           "$HOME/.local/bin/9mm" +install
+  brew:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin"
+          brew tap brandonessex/9mm "https://github.com/$GITHUB_REPOSITORY"
+          brew install 9mm
+          9mm --version

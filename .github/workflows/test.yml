@@ -1,13 +1,12 @@
 name: test
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
 permissions:
   contents: read
 jobs:
   test:
-    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
@@ -21,3 +20,23 @@ jobs:
       - run: go vet ./journal ./ui ./cmd/...
       - run: go test ./...
       - run: GOOS=js GOARCH=wasm go build -o /dev/null ./web
+
+  # The formula always points at the version that's out, so it can be tried before the next one is.
+  brew:
+    if: github.ref == 'refs/heads/next'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin"
+          brew tap brandonessex/9mm "$PWD"
+          brew install 9mm
+          9mm --version
+          brew test 9mm
+          brew style brandonessex/9mm
