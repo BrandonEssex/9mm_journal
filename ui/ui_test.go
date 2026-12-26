@@ -87,7 +87,7 @@ func TestEditKeepsWordsWhenThePageChanged(t *testing.T) {
 
 func TestProjectPage(t *testing.T) {
 	m, f, _ := start(day, "• tap +kitchen\n• milk\n", "scrap.txt", "tile +kitchen\n")
-	press(m, "<tab><tab>")
+	press(m, "<tab><tab><tab>")
 	if m.tab != "+kitchen" {
 		t.Fatal(m.tab)
 	}
@@ -98,6 +98,78 @@ func TestProjectPage(t *testing.T) {
 	press(m, "<ctrl+z><tab>")
 	if m.tab != "today" {
 		t.Error(m.tab)
+	}
+}
+
+func TestFind(t *testing.T) {
+	m, f, _ := start("2026-11-30.txt", "> fix the Tap\nx new tap washer +kitchen\n", day, "• milk\n• fix the tap\n", "scrap.txt", "one\n  who has a tap wrench?   tap\n")
+	press(m, "<tab><tab><ctrl+f>TAP")
+	if v := bare(m.View()); !strings.Contains(v, "find › TAP") || strings.Contains(v, "milk") {
+		t.Fatal(v)
+	}
+	if n := len(m.items); n != 7 { // two days and the sheet, four lines
+		t.Fatal(n, m.items)
+	}
+	if it := m.picked(); it == nil || it.line.Text != "fix the tap" {
+		t.Fatal(it)
+	}
+	press(m, " wa")
+	if it := m.picked(); it == nil || it.line.Text != "new tap washer +kitchen" {
+		t.Fatal(it)
+	}
+	press(m, "<enter>") // to its page, with it picked
+	if m.tab != today || m.date != "2026-11-30" || m.picked().line.Text != "new tap washer +kitchen" {
+		t.Fatal(m.tab, m.date, m.picked())
+	}
+	press(m, " ")
+	check(t, f, "2026-11-30.txt", "> fix the Tap\n• new tap washer +kitchen\n")
+	press(m, "<ctrl+z><ctrl+f>wrench<enter>")
+	if m.tab != scrap || m.cx != 2 || m.cy != 1 {
+		t.Fatal(m.tab, m.cx, m.cy)
+	}
+	press(m, "<ctrl+f>zzz<enter><esc>")
+	if m.tab != scrap || len(m.input) != 0 {
+		t.Fatal(m.tab)
+	}
+	press(m, "<tab><right><ctrl+f><esc>") // back on the same week
+	if m.tab != week || m.date != "2027-01-12" {
+		t.Fatal(m.tab, m.date)
+	}
+	check(t, f, day, "• milk\n• fix the tap\n")
+}
+
+func TestWeek(t *testing.T) {
+	m, f, _ := start("2026-12-28.txt", "x old\n", "2027-01-04.txt", "> milk\n– a note\n", day, "• milk\n", "2027-01-09.txt", "○ 2:00 dentist\n")
+	press(m, "<tab><tab>")
+	v := bare(m.View())
+	for _, s := range []string{"January 4 to 10", "Monday, January 4", "a note", "Sunday, January 10", "dentist"} {
+		if !strings.Contains(v, s) {
+			t.Errorf("no %q in\n%s", s, v)
+		}
+	}
+	if strings.Count(v, "milk") != 1 {
+		t.Error(v)
+	}
+	press(m, "<up><up> ") // past the dentist, onto the milk
+	check(t, f, day, "x milk\n")
+	press(m, "<esc><left>")
+	if v := bare(m.View()); !strings.Contains(v, "December 28, 2026 to January 3, 2027  (last week)") || !strings.Contains(v, "old") {
+		t.Error(v)
+	}
+	press(m, "eggs<enter>") // always on today
+	check(t, f, day, "x milk\n• eggs\n")
+	if !strings.Contains(m.msg, "today") {
+		t.Error(m.msg)
+	}
+	m.H = 10 // a small window still opens on today
+	press(m, "<esc>")
+	if v := bare(m.View()); !strings.Contains(v, "Tuesday, January 5") || !strings.Contains(v, "eggs") {
+		t.Error(v)
+	}
+	for m.H = 9; m.H < 24; m.H++ { // and never starts with lines whose day is cut off
+		if ls := strings.Split(bare(m.View()), "\n"); !strings.Contains(ls[3], "January") {
+			t.Error(m.H, ls[3])
+		}
 	}
 }
 
@@ -160,7 +232,7 @@ func TestPaste(t *testing.T) {
 
 // Any keys, any size: it never falls over, never draws outside the window, and undoing everything leaves the start.
 func TestAnyKeys(t *testing.T) {
-	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+z shift+up shift+down shift+left shift+right")
+	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+f ctrl+f ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+z shift+up shift+down shift+left shift+right")
 	text := []string{" ", " ", ">", "?", "- ", "o ", "a", "b", "+den", "漢", "é", "\x1b[2J", "one\ntwo", "a longer line that has to wrap somewhere +kitchen"}
 	for seed := int64(0); seed < 40; seed++ {
 		r := rand.New(rand.NewSource(seed))

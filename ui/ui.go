@@ -21,13 +21,19 @@ type Key struct {
 const (
 	today = "today"
 	scrap = "scrap"
+	week  = "week"
+	find  = "find" // not a page you can turn to
 )
 
 type item struct {
 	head string // a heading, when set
+	now  bool   // the heading is today's
+	x    int    // where it is on the scrap sheet
 	ref  journal.Ref
 	line journal.Line
 }
+
+type place struct{ tab, date string }
 
 type Model struct {
 	J    *journal.Journal
@@ -35,10 +41,11 @@ type Model struct {
 	W, H int
 	Quit bool
 
-	tab      string // today, scrap, or a +project
+	tab      string // today, scrap, week, find or a +project
 	projects []string
 	day      string // today's date, as last seen
-	date     string // the day on the today tab
+	date     string // the day on the today tab, or one in the week on the week tab
+	was      place  // what was open before find
 	items    []item
 	sel      int // -1 when nothing is picked
 	top      int
@@ -117,12 +124,14 @@ func (m *Model) refresh() {
 	if m.sel >= 0 && m.sel < len(m.items) {
 		picked = &m.items[m.sel]
 	}
-	ps, err := m.J.ProjectNames()
-	if m.fail(err) {
-		return
+	if m.tab != find { // it reads every page already
+		ps, err := m.J.ProjectNames()
+		if m.fail(err) {
+			return
+		}
+		m.projects = ps
 	}
-	m.projects = ps
-	if p, ok := strings.CutPrefix(m.tab, "+"); ok && !has(ps, p) {
+	if p, ok := strings.CutPrefix(m.tab, "+"); ok && !has(m.projects, p) {
 		m.tab, m.sel, picked = today, -1, nil
 	}
 	m.items, m.ask = nil, nil
@@ -148,21 +157,19 @@ func (m *Model) refresh() {
 		if m.sheet == nil || string(b) != m.sheetWas {
 			m.sheet, m.sheetWas, m.held, m.run = journal.ParseSheet(string(b)), string(b), nil, ""
 		}
-	default:
-		found, err := m.J.Project(m.tab[1:])
-		m.fail(err)
-		last := "-"
-		for _, f := range found {
-			if f.Date != last {
-				head := "Scrap sheet"
-				if f.Date != "" {
-					head = m.dayName(f.Date)
-				}
-				m.items = append(m.items, item{head: head})
-				last = f.Date
+	case week:
+		for _, d := range journal.Week(m.date) {
+			m.items = append(m.items, item{head: m.dayName(d), now: d == m.day})
+			ls, err := m.J.Lines(d)
+			m.fail(err)
+			for _, f := range ls {
+				m.items = append(m.items, item{ref: f.Ref, line: f.Line})
 			}
-			m.items = append(m.items, item{ref: f.Ref, line: f.Line})
 		}
+	case find:
+		m.gathered(m.J.Find(string(m.input)))
+	default:
+		m.gathered(m.J.Project(m.tab[1:]))
 	}
 	// Keep the same line picked, wherever it is now.
 	if m.sel >= len(m.items) {
@@ -177,6 +184,29 @@ func (m *Model) refresh() {
 	}
 	if m.sel >= 0 && m.items[m.sel].head != "" {
 		m.step(-1)
+		if m.items[m.sel].head != "" {
+			m.sel = -1
+		}
+	}
+	if m.tab == find && m.sel < 0 && len(m.items) > 0 {
+		m.sel = 1 // the first line, under its heading
+	}
+}
+
+// gathered lists lines under the day they're on.
+func (m *Model) gathered(found []journal.Found, err error) {
+	m.fail(err)
+	last := "-"
+	for _, f := range found {
+		if f.Date != last {
+			head := "Scrap sheet"
+			if f.Date != "" {
+				head = m.dayName(f.Date)
+			}
+			m.items = append(m.items, item{head: head})
+			last = f.Date
+		}
+		m.items = append(m.items, item{ref: f.Ref, line: f.Line, x: f.X})
 	}
 }
 
@@ -209,7 +239,7 @@ func (m *Model) step(by int) {
 }
 
 func (m *Model) tabs() []string {
-	t := []string{today, scrap}
+	t := []string{today, scrap, week}
 	for _, p := range m.projects {
 		t = append(t, "+"+p)
 	}
@@ -251,6 +281,12 @@ func (m *Model) Press(k Key) {
 		return // the sheet couldn't be read, so don't write on it
 	}
 	switch {
+	case m.tab == find:
+		m.pressFind(k)
+	case k.Name == "ctrl+f" && m.edit == nil && len(m.input) == 0:
+		was := place{m.tab, m.date}
+		m.goTo(find)
+		m.was = was
 	case k.Name == "tab" && m.edit == nil:
 		m.turn(1)
 	case k.Name == "shift+tab" && m.edit == nil:
@@ -284,6 +320,52 @@ func (m *Model) picked() *item {
 	return &it
 }
 
+func (m *Model) pressFind(k Key) {
+	switch k.Name {
+	case "up":
+		m.step(-1)
+	case "down":
+		if i := m.sel; i >= 0 {
+			if m.step(1); m.sel < 0 {
+				m.sel = i
+			}
+		}
+	case "enter":
+		if it := m.picked(); it != nil {
+			m.input, m.cur = nil, 0
+			m.open(*it)
+		}
+	case "esc", "tab", "shift+tab", "ctrl+f":
+		m.input, m.cur = nil, 0
+		m.goTo(m.was.tab)
+		m.date = m.was.date
+	case "":
+		m.put(strings.NewReplacer("\r", "", "\n", " ").Replace(k.Text))
+		m.sel, m.top = -1, 0
+	default:
+		m.typing(k)
+		m.sel, m.top = -1, 0
+	}
+}
+
+// open turns to the page a line is on, with the line picked.
+func (m *Model) open(it item) {
+	d := strings.TrimSuffix(it.ref.File, ".txt")
+	if it.ref.File == journal.ScrapFile {
+		m.goTo(scrap)
+		m.cx, m.cy, m.left = it.x, it.ref.Index, it.x
+		return
+	}
+	m.goTo(today)
+	m.date = d
+	m.refresh()
+	for i, x := range m.items {
+		if x.ref == it.ref {
+			m.sel = i
+		}
+	}
+}
+
 func (m *Model) pressList(k Key) {
 	if len(m.input) > 0 || m.edit != nil {
 		m.typing(k)
@@ -296,10 +378,13 @@ func (m *Model) pressList(k Key) {
 	case "down":
 		m.step(1)
 	case "left", "right":
-		if m.tab == today {
+		if m.tab == today || m.tab == week {
 			by := 1
+			if m.tab == week {
+				by = 7
+			}
 			if k.Name == "left" {
-				by = -1
+				by = -by
 			}
 			m.date, m.sel, m.top = journal.AddDays(m.date, by), -1, 0
 		}
@@ -453,6 +538,9 @@ func (m *Model) commit() {
 			return
 		}
 		m.sel = -1
+		if m.tab == week && !has(journal.Week(m.date), m.day) {
+			m.msg = "On today's page: " + l.Text
+		}
 	}
 	m.input, m.cur, m.edit = nil, 0, nil
 }
@@ -574,7 +662,34 @@ func (m *Model) dayName(d string) string {
 	return t.Format("Monday, January 2")
 }
 
-// Tab is the page that's open: today, scrap or a +project.
+// weekName is the week a date is in, like "January 4 to 10".
+func (m *Model) weekName(date string) string {
+	ds := journal.Week(date)
+	if len(ds) == 0 {
+		return date
+	}
+	a, err := time.Parse("2006-01-02", ds[0])
+	b, err2 := time.Parse("2006-01-02", ds[6])
+	if err != nil || err2 != nil {
+		return date
+	}
+	s := a.Format("January 2")
+	if a.Year() != b.Year() {
+		s = a.Format("January 2, 2006")
+	}
+	s += " to "
+	if a.Month() == b.Month() {
+		s += b.Format("2")
+	} else {
+		s += b.Format("January 2")
+	}
+	if a.Year() != b.Year() || b.Year() != m.Now().Year() {
+		s += b.Format(", 2006")
+	}
+	return s
+}
+
+// Tab is the page that's open: today, scrap, week, find or a +project.
 func (m *Model) Tab() string { return m.tab }
 
 // Asking says whether a task is waiting on "keep or let go".
