@@ -39,4 +39,4 @@ jobs:
           brew install brandonessex/9mm/ninemm
           9mm --version
           brew test brandonessex/9mm/ninemm
-          brew style brandonessex/9mm
+          brew style brandonessex/9mm/ninemm
