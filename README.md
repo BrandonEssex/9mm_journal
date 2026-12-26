@@ -4,7 +4,7 @@
 
 A bullet journal on scrap paper, for the terminal. [Try it in the browser](https://bessex.dev/9mm).
 
-![Adding a task, a note and an event, ticking one off, moving words on the scrap sheet, and a project page that filled itself in](docs/9mm.gif)
+![Adding a task, a note and an event, ticking one off, moving words on the scrap sheet, the week, a project page that filled itself in, and finding a word](docs/9mm.gif)
 
 Open it and type. Put `+kitchen` on any line and the kitchen page fills itself in. What you don't finish follows you to
 the next day, and after three moves it asks whether to keep it or let it go.
@@ -21,8 +21,15 @@ Mac or Linux:
 curl -fsSL https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.sh | sh
 ```
 
-It needs no sudo, checks the download, and puts one file in `~/.local/bin`. [Read it first](install.sh) if you like. To
-remove 9mm, delete that file. Your pages stay.
+Or with Homebrew:
+
+```
+brew tap brandonessex/9mm https://github.com/BrandonEssex/9mm_journal
+brew install brandonessex/9mm/ninemm
+```
+
+The first way needs no sudo, checks the download, and puts one file in `~/.local/bin`. [Read it first](install.sh) if
+you like. To remove 9mm, delete that file. Your pages stay.
 
 Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9mm@latest`
 
@@ -34,10 +41,12 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 9mm - it drips               a note
 9mm o 2:00 dentist           an event
 9mm +kitchen                 show a project
+9mm --week                   print this week
+9mm --find tap               find a line
 ```
 
-Inside, `tab` turns the page and `?` shows the keys. On the scrap sheet you can type anywhere, and nothing moves unless
-you move it.
+Inside, `tab` turns the page, `ctrl+f` finds a line, and `?` shows the keys. On the scrap sheet you can type
+anywhere, and nothing moves unless you move it.
 
 ## Your pages are yours
 
@@ -45,6 +54,6 @@ They're plain text in `~/9mm_journal`: one file a day, and `scrap.txt`. No accou
 anything. To keep them somewhere else, set `JOURNAL_9MM` to a folder.
 
 [FORMAT.md](FORMAT.md) says exactly how the files work, so your own scripts can use them. [SCOPE.md](SCOPE.md) says what
-9mm leaves out on purpose.
+9mm leaves out on purpose, and [CHANGELOG.md](CHANGELOG.md) says what's new.
 
 Part of this project was made with AI. MIT license.

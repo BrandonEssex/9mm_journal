@@ -90,7 +90,7 @@ func pad(ls []string, w, h int) string {
 
 func (m *Model) head(w int) string {
 	tabs := m.tabs()
-	at := 0
+	at := -1
 	for i, t := range tabs {
 		if t == m.tab {
 			at = i
@@ -188,6 +188,26 @@ func (m *Model) list(w, h int) []string {
 		out = append(out, " "+paint(bold, fit(name, w-2)))
 		h--
 	}
+	if m.tab == week {
+		name := m.weekName(m.date)
+		ds := journal.Week(m.day)
+		switch {
+		case has(journal.Week(m.date), m.day):
+		case m.date < ds[0] && m.date >= journal.AddDays(ds[0], -7):
+			name += "  (last week)"
+		case m.date > ds[6] && m.date <= journal.AddDays(ds[6], 7):
+			name += "  (next week)"
+		}
+		out = append(out, " "+paint(bold, fit(name, w-2)))
+		h--
+	}
+	if m.tab == find && len(m.items) == 0 {
+		say := "Type a word that's in the line."
+		if len(m.input) > 0 {
+			say = "Nothing says that."
+		}
+		return append(out, paint(dim, "   "+say))
+	}
 	if len(m.items) == 0 {
 		if h > 10 && m.date == m.day {
 			out = append(out, "", "  Type something and press Enter.")
@@ -198,13 +218,20 @@ func (m *Model) list(w, h int) []string {
 	}
 	var rows []string
 	first, last := 0, 0
+	now := 0 // the row today starts on, in a week
+	heads := map[int]bool{}
 	for i, it := range m.items {
 		start := len(rows)
 		if it.head != "" {
-			if i > 0 {
-				rows = append(rows, "")
+			if i > 0 && (m.tab != week || m.items[i-1].head == "") {
+				rows = append(rows, "") // days with nothing on them sit close together
 			}
-			rows = append(rows, " "+paint(dim, fit(it.head, w-2)))
+			color := dim
+			if it.now {
+				color, now = accent, len(rows)
+			}
+			heads[len(rows)] = true
+			rows = append(rows, " "+paint(color, fit(it.head, w-2)))
 			continue
 		}
 		in := min(width(strings.ReplaceAll(it.line.Pre, "\t", "    ")), w/3)
@@ -237,9 +264,19 @@ func (m *Model) list(w, h int) []string {
 		if m.tab != today {
 			first, last = 0, 1
 		}
+		if m.tab == week && now > 0 {
+			first = now // as much of the week as fits, and today for sure
+			last = now + 1
+			for last < len(rows) && last < now+h && rows[last] != "" {
+				last++
+			}
+		}
 	}
 	m.top = min(max(m.top, last-h), max(first, 0))
 	m.top = max(min(m.top, len(rows)-h), 0)
+	for m.tab == week && m.sel < 0 && m.top < now && !heads[m.top] {
+		m.top++ // open on a day's name, not on lines whose day is out of sight
+	}
 	return append(out, rows[m.top:min(m.top+h, len(rows))]...)
 }
 
@@ -258,11 +295,13 @@ func (m *Model) foot(w int) []string {
 		}
 	}
 	if m.tab == scrap {
-		keys := "shift+arrows move words   ^t to today   ^z undo   tab next page   ? keys"
+		keys := "shift+arrows move words   ^t to today   ^f find   tab next   ? keys"
 		return []string{note, " " + paint(dim, fit(keys, w-2))}
 	}
-	keys := "- note   o event   +word project   ↑ pick a line   tab next page   ? keys"
+	keys := "- note   o event   +word project   ↑ pick   ^f find   tab next   ? keys"
 	switch {
+	case m.tab == find:
+		keys = "↑ ↓ pick a line   enter open its page   esc back"
 	case m.edit != nil:
 		keys = "enter save   esc leave it as it was"
 	case m.sel >= 0:
@@ -293,6 +332,10 @@ func clip(s string, w int) string {
 func (m *Model) prompt(w int) string {
 	lead := " " + paint(accent, "›") + " "
 	room := max(w-5, 3)
+	if m.tab == find {
+		lead = paint(accent, " find ›") + " "
+		room = max(w-10, 3)
+	}
 	from := 0
 	for from < m.cur && width(string(m.input[from:m.cur])) >= room {
 		from++
@@ -378,7 +421,7 @@ func (m *Model) sheetView(w, h int) []string {
 }
 
 func (m *Model) helpPage(w int) []string {
-	rows := []string{" " + paint(bold, "9mm") + "  a bullet journal on scrap paper", ""}
+	rows := []string{" " + paint(bold, "9mm") + "  a bullet journal on scrap paper" + paint(dim, "   any key closes this"), ""}
 	part := func(name string, keys ...string) {
 		rows = append(rows, " "+paint(accent, name))
 		for i := 0; i < len(keys); i += 2 {
@@ -391,6 +434,6 @@ func (m *Model) helpPage(w int) []string {
 		part("Write", "words", "a task", "- words", "a note", "o words", "an event", "+word", "put the line in a project")
 		part("Pick a line with ↑ ↓", "space", "done, or not done", ">", "move it to tomorrow", "enter", "change it", "^d", "delete it")
 	}
-	part("Anywhere", "tab", "next page", "← →", "the day before or after", "^z", "undo", "^c", "quit")
-	return append(rows, "", paint(dim, " Any key closes this."))
+	part("Anywhere", "tab", "next page", "^f", "find a line", "← →", "the day, or week, before or after", "^z", "undo", "^c", "quit")
+	return rows
 }

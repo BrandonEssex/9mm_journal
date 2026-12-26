@@ -278,3 +278,35 @@ func TestSheetNothingElseMoves(t *testing.T) {
 }
 
 func count(s *Sheet) int { return len(strings.Join(strings.Fields(s.String()), "")) }
+
+func TestWeek(t *testing.T) {
+	for _, d := range []string{"2027-01-04", "2027-01-07", "2027-01-10"} {
+		if w := Week(d); w[0] != "2027-01-04" || w[6] != "2027-01-10" {
+			t.Error(d, w)
+		}
+	}
+}
+
+func TestFind(t *testing.T) {
+	m := NewMem()
+	m.Files["2027-01-04.txt"] = []byte("> fix the tap\n– Émile has a wrench\n")
+	m.Files["2027-01-05.txt"] = []byte("• fix the tap\n\nby hand\n")
+	m.Files["scrap.txt"] = []byte("\ttap   wrench\n")
+	j := &Journal{Store: m}
+	for words, want := range map[string]string{
+		"tap": "fix the tap|tap", "TAP fix": "fix the tap", "émile": "Émile has a wrench", "hand": "by hand", " ": "", "zz": "",
+		"wrench": "Émile has a wrench|wrench",
+	} {
+		found, err := j.Find(words)
+		var got []string
+		for _, f := range found {
+			got = append(got, f.Line.Text)
+		}
+		if err != nil || strings.Join(got, "|") != want {
+			t.Errorf("%q: %q %v", words, got, err)
+		}
+	}
+	if found, _ := j.Find("wrench"); found[1].X != 10 || found[1].Date != "" {
+		t.Error(found[1])
+	}
+}

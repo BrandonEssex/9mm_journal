@@ -416,44 +416,95 @@ func (j *Journal) Keep(date, text string) (Undo, error) {
 	})
 }
 
-// Found is one line a project gathered.
+// Week is the seven days around a date, Monday first.
+func Week(date string) []string {
+	t, err := time.Parse(dayForm, date)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 7)
+	for i := range out {
+		out[i] = AddDays(date, i-(int(t.Weekday())+6)%7)
+	}
+	return out
+}
+
+// Found is one line gathered from the pages.
 type Found struct {
 	Date string // empty for the scrap sheet
 	Ref  Ref
 	Line Line
+	X    int // where it starts, on the scrap sheet
 }
 
-// Project gathers a project's lines from every page, newest day first and the scrap sheet last. A task that moved on
-// shows once, where it is now.
-func (j *Journal) Project(name string) ([]Found, error) {
+// Lines are what's on a day: no blank lines, and no tasks that have moved on.
+func (j *Journal) Lines(date string) ([]Found, error) {
+	ls, err := j.Day(date)
+	if err != nil {
+		return nil, err
+	}
+	var out []Found
+	for i, l := range ls {
+		if !l.Gone() && (l.Mark != Plain || l.Text != "") {
+			out = append(out, Found{Date: date, Ref: Ref{dayFile(date), i, l.Raw}, Line: l})
+		}
+	}
+	return out, nil
+}
+
+// gather picks lines from every page, newest day first and the scrap sheet last. A task that moved on shows once,
+// where it is now.
+func (j *Journal) gather(want func(text string) bool) ([]Found, error) {
 	days, err := j.Days()
 	if err != nil {
 		return nil, err
 	}
 	var out []Found
 	for i := len(days) - 1; i >= 0; i-- {
-		ls, err := j.Day(days[i])
+		ls, err := j.Lines(days[i])
 		if err != nil {
 			return nil, err
 		}
-		for k, l := range ls {
-			if !l.Gone() && In(l.Text, name) {
-				out = append(out, Found{days[i], Ref{dayFile(days[i]), k, l.Raw}, l})
+		for _, f := range ls {
+			if want(f.Line.Text) {
+				out = append(out, f)
 			}
 		}
 	}
-	b, err := j.Store.Read(ScrapFile)
+	s, err := j.Scrap()
 	if err != nil {
 		return nil, err
 	}
-	for k, raw := range strings.Split(string(b), "\n") {
-		for _, c := range chunks([]rune(raw)) {
-			if text := string([]rune(raw)[c.from:c.to]); In(text, name) {
-				out = append(out, Found{"", Ref{ScrapFile, k, raw}, Line{Raw: raw, Text: Clean(text)}})
+	for y, row := range s.Rows {
+		for _, c := range chunks(row) {
+			if text := string(row[c.from:c.to]); want(text) {
+				out = append(out, Found{Ref: Ref{ScrapFile, y, string(row)}, Line: Line{Raw: string(row), Text: text}, X: c.from})
 			}
 		}
 	}
 	return out, nil
+}
+
+// Project gathers a project's lines.
+func (j *Journal) Project(name string) ([]Found, error) {
+	return j.gather(func(text string) bool { return In(text, name) })
+}
+
+// Find gathers the lines that have every one of these words, or parts of words, in any order and any case.
+func (j *Journal) Find(words string) ([]Found, error) {
+	ws := strings.Fields(strings.ToLower(Clean(words)))
+	if len(ws) == 0 {
+		return nil, nil
+	}
+	return j.gather(func(text string) bool {
+		text = strings.ToLower(text)
+		for _, w := range ws {
+			if !strings.Contains(text, w) {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // ProjectNames lists every project, the most recently written about first.
