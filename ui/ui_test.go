@@ -362,6 +362,105 @@ func TestWrapLong(t *testing.T) {
 	}
 }
 
+func TestOtherDays(t *testing.T) {
+	m, f, _ := start(day, "• call\n○ 2:00 dentist\n")
+	press(m, "<up><ctrl+g>1/20")
+	if v := bare(m.View()); !strings.Contains(v, "Wednesday, January 20") || !strings.Contains(v, "send it there") {
+		t.Error(v)
+	}
+	press(m, "<enter>")
+	check(t, f, day, "• call\n> 2:00 dentist\n")
+	check(t, f, "2027-01-20.txt", "○ 2:00 dentist\n")
+	press(m, "<ctrl+z>")
+	check(t, f, day, "• call\n○ 2:00 dentist\n")
+	press(m, "<esc><ctrl+g>-3<enter>") // nothing is picked, so it turns the page
+	if m.date != "2027-01-02" {
+		t.Error(m.date)
+	}
+	press(m, "<ctrl+g>nonsense<enter>")
+	if m.Tab() != "day" || m.date != "2027-01-02" {
+		t.Error(m.Tab(), m.date)
+	}
+	press(m, "<esc>oil +car<enter>") // on a past page, it still comes to today
+	check(t, f, "2027-01-02.txt", "> oil +car\n")
+	press(m, "<tab><ctrl+g>thu<enter>")
+	if m.tab != today || m.date != "2027-01-07" {
+		t.Error(m.tab, m.date)
+	}
+	m, f, _ = start(day, "• a\n")
+	press(m, "<up><ctrl+g>-1<enter>") // not to the past
+	check(t, f, day, "• a\n")
+}
+
+// A line that's half written is still there after a look somewhere else.
+func TestHalfTyped(t *testing.T) {
+	m, f, _ := start(day, "• a\n")
+	press(m, "buy <ctrl+f>a<enter>milk<tab><ctrl+g>thu<enter> and eggs<enter>")
+	check(t, f, "2027-01-07.txt", "• buy milk and eggs\n")
+}
+
+func TestOrder(t *testing.T) {
+	m, f, _ := start(day, "• a\n• b\n• c\n")
+	press(m, "<up><shift+up><shift+up><shift+up> ")
+	check(t, f, day, "x c\n• a\n• b\n")
+	press(m, "<shift+down><ctrl+z><ctrl+z>")
+	check(t, f, day, "• c\n• a\n• b\n")
+}
+
+func TestJump(t *testing.T) {
+	m, f, _ := start(day, "x tap +kitchen\n", "2025-01-01.txt", "x a +boat\n")
+	if v := bare(m.View()); strings.Contains(v, "+boat") {
+		t.Error("an old project has a tab")
+	}
+	press(m, "+boat<enter>")
+	if v := bare(m.View()); m.tab != "+boat" || !strings.Contains(v, "x a") && !strings.Contains(v, "▬  a") {
+		t.Error(m.tab, v)
+	}
+	press(m, "<tab>")
+	if m.tab != "+kitchen" {
+		t.Error(m.tab)
+	}
+	press(m, "+zoo<enter>")
+	if !strings.Contains(m.msg, "Nothing says +zoo") {
+		t.Error(m.msg)
+	}
+	check(t, f, day, "x tap +kitchen\n")
+	press(m, "<ctrl+u>:q<enter>")
+	if !m.Quit {
+		t.Error("still open")
+	}
+}
+
+func TestWait(t *testing.T) {
+	m, f, _ := start(day, "• Dave: rules\n• b\n")
+	press(m, "<up><up>~")
+	check(t, f, day, "~ Dave: rules\n• b\n")
+	if s, n := m.gauge(); n != 1 {
+		t.Error(s)
+	}
+	press(m, " ")
+	check(t, f, day, "• Dave: rules\n• b\n")
+	press(m, "<esc>~ Lee: ladder<enter>")
+	check(t, f, day, "• Dave: rules\n• b\n~ Lee: ladder\n")
+}
+
+func TestHelpFits(t *testing.T) {
+	for _, tab := range []string{today, scrap} {
+		m, _, _ := start()
+		m.goTo(tab)
+		for _, h := range []int{40, 24, 19} {
+			m.W, m.H = 80, h
+			press(m, "<esc>")
+			m.help = true
+			v := bare(m.View())
+			if n := strings.Count(v, "\n") + 1; n > h || !strings.Contains(v, "^c") || !strings.Contains(v, "9mm") {
+				t.Errorf("%s %d: %d rows\n%s", tab, h, n, v)
+			}
+			m.help = false
+		}
+	}
+}
+
 // Any keys, any size: it never falls over, never draws outside the window, and undoing everything leaves the start.
 func TestAnyKeys(t *testing.T) {
 	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+f ctrl+f ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+y ctrl+z shift+up shift+down shift+left shift+right")

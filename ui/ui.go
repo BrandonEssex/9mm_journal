@@ -50,8 +50,9 @@ type Model struct {
 	W, H int
 	Quit bool
 
-	tab      string // today, scrap, week, find or a +project
-	projects []string
+	tab      string   // today, scrap, week, find or a +project
+	projects []string // every one, and below the ones with a tab
+	live     []string
 	day      string // today's date, as last seen
 	date     string // the day on the today tab, or one in the week on the week tab
 	was      place  // what was open before find
@@ -63,8 +64,10 @@ type Model struct {
 
 	follow *spot // where the picked line went
 
+	going bool // a day is being typed, to turn to or to send the picked line to
 	input []rune
 	cur   int
+	half  []rune // a line begun before asking for a day or a word
 	edit  *item
 
 	msg  string
@@ -163,9 +166,9 @@ func (m *Model) refresh() {
 		picked = &m.items[m.sel]
 	}
 	if m.tab != find { // it reads every page already
-		ps, err := m.J.ProjectNames()
+		all, live, err := m.J.ProjectsNow(m.day)
 		if !m.unread(err) {
-			m.projects = ps
+			m.projects, m.live = all, live
 		}
 	}
 	if p, ok := strings.CutPrefix(m.tab, "+"); ok && !has(m.projects, p) {
@@ -293,8 +296,16 @@ func (m *Model) step(by int) {
 
 func (m *Model) tabs() []string {
 	t := []string{today, scrap, week}
-	for _, p := range m.projects {
+	open, _ := strings.CutPrefix(m.tab, "+") // has its tab while it's open, in use or not
+	add := m.tab != open && !has(m.live, open)
+	for _, p := range m.live {
+		if add && open < p {
+			t, add = append(t, "+"+open), false
+		}
 		t = append(t, "+"+p)
+	}
+	if add {
+		t = append(t, "+"+open)
 	}
 	return t
 }
@@ -334,10 +345,16 @@ func (m *Model) Press(k Key) {
 		return // the sheet couldn't be read, so don't write on it
 	}
 	switch {
+	case m.going:
+		m.pressDay(k)
 	case m.tab == find:
 		m.pressFind(k)
-	case k.Name == "ctrl+f" && m.edit == nil && len(m.input) == 0:
+	case k.Name == "ctrl+g" && m.edit == nil:
+		m.aside(nil)
+		m.going, m.run, m.held = true, "", nil
+	case k.Name == "ctrl+f" && m.edit == nil:
 		was := place{m.tab, m.date}
+		m.aside(nil)
 		m.goTo(find)
 		m.was = was
 	case k.Name == "tab" && m.edit == nil:
@@ -380,6 +397,64 @@ func (m *Model) picked() *item {
 	return &it
 }
 
+// aside puts away what's half typed, for a question at the prompt, and brings back what was put away before.
+func (m *Model) aside(back []rune) {
+	m.half, m.input, m.cur = m.input, back, len(back)
+}
+
+// dayTyped reads the day being typed. A line can only be sent to today or later.
+func (m *Model) dayTyped() (string, bool) {
+	if len(m.input) == 0 {
+		return "", false
+	}
+	send := m.sending() != nil
+	d, ok := journal.ParseDay(string(m.input), m.day, !send)
+	return d, ok && !(send && d < m.day)
+}
+
+// sending is the picked line, if it's one that can go to another day.
+func (m *Model) sending() *item {
+	it := m.picked()
+	if m.tab == scrap || it == nil || it.ref.File == journal.ScrapFile {
+		return nil
+	}
+	switch it.line.Mark {
+	case journal.Task, journal.Waiting, journal.Event, journal.Note:
+		return it
+	}
+	return nil
+}
+
+func (m *Model) pressDay(k Key) {
+	switch k.Name {
+	case "esc", "ctrl+g":
+		m.going = false
+		m.aside(m.half)
+	case "enter":
+		d, ok := m.dayTyped()
+		if !ok {
+			return // the note under it says what it takes
+		}
+		it := m.sending()
+		m.going = false
+		m.aside(m.half)
+		if it == nil {
+			m.goTo(today)
+			m.date = d
+			return
+		}
+		if m.did(m.J.MoveTo(it.ref, d)) {
+			m.follow = it.spot(d, it.line.Text)
+			m.msg = "On " + m.dayName(d) + " now. ^z brings it back."
+		}
+	case "":
+		m.put(strings.NewReplacer("\r", "", "\n", " ").Replace(k.Text))
+	case "tab", "shift+tab", "up", "down":
+	default:
+		m.typing(k)
+	}
+}
+
 func (m *Model) pressFind(k Key) {
 	switch k.Name {
 	case "up":
@@ -392,11 +467,11 @@ func (m *Model) pressFind(k Key) {
 		}
 	case "enter":
 		if it := m.picked(); it != nil {
-			m.input, m.cur = nil, 0
+			m.aside(m.half)
 			m.open(*it)
 		}
 	case "esc", "tab", "shift+tab", "ctrl+f":
-		m.input, m.cur = nil, 0
+		m.aside(m.half)
 		m.goTo(m.was.tab)
 		m.date = m.was.date
 	case "":
@@ -437,6 +512,10 @@ func (m *Model) pressList(k Key) {
 		m.step(-1)
 	case "down":
 		m.step(1)
+	case "shift+up":
+		m.swap(-1)
+	case "shift+down":
+		m.swap(1)
 	case "left", "right":
 		if m.tab == today || m.tab == week {
 			by := 1
@@ -480,22 +559,36 @@ func (m *Model) pressList(k Key) {
 		case k.Paste:
 			m.typing(k)
 		case k.Text == " ":
-			if it != nil && (it.line.Mark == journal.Task || it.line.Mark == journal.Done) {
+			if it != nil && (it.line.Open() || it.line.Mark == journal.Done) {
 				m.did(m.J.Toggle(it.ref))
 				m.follow = it.spot(m.day, it.line.Text)
 			}
 		case k.Text == "?":
 			m.help = true
 		case k.Text == ">" && it != nil:
-			if it.line.Mark == journal.Task {
+			if m.sending() != nil {
 				to := journal.AddDays(strings.TrimSuffix(it.ref.File, ".txt"), 1)
 				m.did(m.J.MoveTo(it.ref, to))
 				m.follow = it.spot(to, it.line.Text)
 			}
+		case k.Text == "~" && it != nil && it.line.Open():
+			m.did(m.J.Wait(it.ref))
+			m.follow = it.spot(m.day, it.line.Text)
 		default:
 			m.typing(k)
 		}
 	}
+}
+
+// swap trades places with the next line up or down on the same day.
+func (m *Model) swap(by int) {
+	it, i := m.picked(), m.sel+by
+	if it == nil || m.tab != today && m.tab != week || i < 0 || i >= len(m.items) || m.items[i].ref.File != it.ref.File {
+		return
+	}
+	to := m.items[i].ref
+	m.did(m.J.Swap(it.ref, to))
+	m.follow = &spot{file: to.File, index: to.Index}
 }
 
 func (it item) spot(to, text string) *spot {
@@ -582,7 +675,17 @@ func (m *Model) mine(l journal.Line) journal.Line {
 	return l
 }
 
+// plus says a line is only the name of a project, which turns to its page.
+func plus(l journal.Line) bool {
+	ps := journal.Projects(l.Text)
+	return l.Mark == journal.Task && len(ps) == 1 && strings.EqualFold(l.Text, "+"+ps[0])
+}
+
 func (m *Model) commit() {
+	if string(m.input) == ":q" {
+		m.Quit = true
+		return
+	}
 	l, ok := journal.Typed(string(m.input))
 	switch {
 	case m.edit != nil && string(m.input) == m.edit.line.Editable():
@@ -604,6 +707,14 @@ func (m *Model) commit() {
 			return // what was typed stays in the box
 		}
 		m.follow = m.edit.spot(m.day, l.Text)
+	case ok && plus(l):
+		if p := journal.Projects(l.Text)[0]; has(m.projects, p) {
+			m.input, m.cur = nil, 0
+			m.goTo("+" + p)
+		} else {
+			m.msg = "Nothing says +" + p + " yet."
+		}
+		return
 	case ok:
 		if !m.did(m.J.Add(m.target(), m.mine(l))) {
 			return
@@ -785,8 +896,13 @@ func (m *Model) weekName(date string) string {
 	return s
 }
 
-// Tab is the page that's open: today, scrap, week, find or a +project.
-func (m *Model) Tab() string { return m.tab }
+// Tab is the page that's open: today, scrap, week, find or a +project. While a day is being typed, it's "day".
+func (m *Model) Tab() string {
+	if m.going {
+		return "day"
+	}
+	return m.tab
+}
 
 // Asking says whether a task is waiting on "keep or let go".
 func (m *Model) Asking() bool { return m.ask != nil && m.edit == nil && len(m.input) == 0 }

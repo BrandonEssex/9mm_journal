@@ -9,7 +9,10 @@ The folder is `~/9mm_journal`, or wherever `JOURNAL_9MM` or `--dir` says.
 |---|---|
 | `2027-01-05.txt` | one day, named by its date |
 | `scrap.txt` | the scrap sheet |
+| `every.txt` | chores that come back |
+| `.every` | the last day the chores were written down |
 | `.kept` | tasks someone chose to keep after three moves |
+| `.letgo` | tasks someone let go of |
 | `.lock` | empty, used for locking |
 
 A file that isn't there is an empty page. Leave any other file alone.
@@ -26,8 +29,10 @@ One line for each thing. A line is some spaces, a mark, one space, and words.
 | `<` | moved to a later day, as some journals write it | |
 | `○` U+25CB | event | `o` |
 | `–` U+2013 | note | `-` |
+| `~` | a task that waits on someone | |
 
-- Write the marks in the first column.
+- Write the marks in the first column. A line that was indented keeps its indent.
+- The order of the lines is the order on the page, and anyone may change it.
 - A line with no mark is plain text. Keep it as it is, blank lines too.
 - Don't rewrite lines you didn't change, not even `*` to `•`.
 - Lines end with `\n`. A page with `\r\n`, or with a byte order mark at the start, can be read, and loses both when it's
@@ -55,7 +60,7 @@ save.
 In that order, stopping halfway leaves the task twice and never loses it.
 
 When a new day is first opened, every `•` on an earlier day moves to it. They go above what's already there, oldest
-first. A task that is already open on the new day with the same words isn't written again, so doing this twice is safe.
+first. A `~` moves the same way and is still a `~`. A task that is already open on the new day with the same words isn't written again, so doing this twice is safe.
 
 The same goes for a task written on an older page later on: 9mm moves it as soon as it's written.
 
@@ -63,7 +68,24 @@ The words are what tie a task to its earlier days. How often it has moved is the
 from the day it's on, that have the same words marked `>` or `<`. Days with no page are skipped.
 
 After three moves 9mm asks whether to keep the task. "Keep" adds a line to `.kept`: the date, a space, and the words.
-Pages before that date no longer count. "Let go" takes the line off today's page.
+Pages before that date no longer count. "Let go" takes the line off today's page, and adds a line like that to `.letgo`.
+Find shows a task marked `>` only when it's in there.
+
+A `~` is never asked about and isn't counted as left. When it's taken up again, it gets a line in `.kept`, so that the
+days it waited don't count.
+
+## Chores
+
+A line of `every.txt` is a day, a space, and what to write, the way you'd type it: `mon take out the trash`,
+`sun o 10:00 market`.
+
+- The day is `mon`, a list like `mon,thu`, `weekday`, `day`, a day of the month like `1`, or a date like `4/15`. The 31st
+  is the last day of a shorter month.
+- A line that isn't like that is left alone, so `# notes` are fine.
+
+When a new day is first opened, 9mm adds what falls on it after the tasks that moved, unless those words are on the page
+already, and puts the date in `.every`. A task whose day went by since the last date in there comes along too, once, up to
+31 days back. An event that went by doesn't.
 
 ## The scrap sheet
 

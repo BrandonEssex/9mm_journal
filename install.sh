@@ -2,6 +2,7 @@
 # Puts 9mm on a Mac or a Linux machine. No sudo: it goes in ~/.local/bin, or where BIN says.
 set -eu
 
+main() {
 from=${FROM:-https://github.com/BrandonEssex/9mm_journal/releases/latest/download}
 bin=${BIN:-$HOME/.local/bin}
 
@@ -49,12 +50,25 @@ chmod 755 "$bin/9mm"
 "$bin/9mm" --version
 
 case ":$PATH:" in
-  *":$bin:"*) echo "Type 9mm to open it." ;;
+  *":$bin:"*)
+    first=$(command -v 9mm || true)
+    if [ -n "$first" ] && [ "$first" != "$bin/9mm" ]; then
+      echo "Another 9mm comes first when you type it: $first"
+    else
+      echo "Type 9mm to open it."
+    fi
+    ;;
   *)
     rc=.profile
     case ${SHELL:-} in */zsh) rc=.zprofile ;; */bash) [ "$os" = darwin ] && rc=.bash_profile ;; esac
     echo "It's in $bin, which your terminal doesn't look in yet. Paste this, then type 9mm:"
     echo
-    echo "  echo 'export PATH=\"$bin:\$PATH\"' >> ~/$rc && . ~/$rc"
+    case ${SHELL:-} in
+      */fish) echo "  fish_add_path $bin" ;;
+      *) echo "  echo 'export PATH=\"$bin:\$PATH\"' >> ~/$rc && . ~/$rc" ;;
+    esac
     ;;
 esac
+}
+
+main # last, so half a download does nothing

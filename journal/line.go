@@ -22,6 +22,7 @@ const (
 	Scheduled rune = '<' // written by some other bullet journals; read as moved
 	Event     rune = '○'
 	Note      rune = '–'
+	Waiting   rune = '~' // on someone else: it moves along like a task, but nothing counts it or asks about it
 )
 
 // Line is one line of a page. Raw is what the file says, and is written back untouched unless the line is changed here.
@@ -35,8 +36,8 @@ type Line struct {
 // typed are the marks people can write from any keyboard.
 var typed = map[rune]rune{'*': Task, '-': Note, 'o': Event, 'X': Done}
 
-// windows is what 0x80 to 0x9f are in Windows-1252. The rest of it is the same as Unicode.
-var windows = []rune("€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ")
+// cp1252 is what 0x80 to 0x9f are in Windows-1252. The rest of it is the same as Unicode.
+var cp1252 = []rune("€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ")
 
 // decode reads a line that isn't UTF-8 the way older Windows programs wrote it, so its letters aren't lost.
 func decode(s string) string {
@@ -47,7 +48,7 @@ func decode(s string) string {
 	for i := range len(s) {
 		out[i] = rune(s[i])
 		if s[i] >= 0x80 && s[i] < 0xa0 {
-			out[i] = windows[s[i]-0x80]
+			out[i] = cp1252[s[i]-0x80]
 		}
 	}
 	return string(out)
@@ -67,7 +68,7 @@ func ParseLine(raw string) Line {
 		m = t
 	}
 	switch m {
-	case Task, Done, Moved, Scheduled, Event, Note:
+	case Task, Done, Moved, Scheduled, Event, Note, Waiting:
 		l.Mark, l.Text = m, strings.TrimSpace(string(r[2:]))
 	}
 	return l
@@ -94,6 +95,9 @@ func (l Line) Set(mark rune, text string) Line {
 	return l.with()
 }
 
+// Open says the line follows along to the next day.
+func (l Line) Open() bool { return l.Mark == Task || l.Mark == Waiting }
+
 // Gone says the line has left this page for another day.
 func (l Line) Gone() bool { return l.Mark == Moved || l.Mark == Scheduled }
 
@@ -103,18 +107,27 @@ var (
 	xRay  = regexp.MustCompile(`(?i)^x rays?\b`)
 )
 
-// Typed reads what someone typed: "- words" is a note, "o words" an event, anything else a task. "* words" is a task
-// whatever the words are.
+// boxRE is a task in a Markdown list, "- [ ] words" or "1. [x] words".
+var boxRE = regexp.MustCompile(`^(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(\S.*)$`)
+
+// Typed reads what someone typed: "- words" is a note, "o words" an event, "~ words" something to wait for, anything
+// else a task. "* words" is a task whatever the words are.
 func Typed(s string) (Line, bool) {
 	s = strings.TrimSpace(Clean(s))
 	mark := Task
 	if oRing.MatchString(s) {
 		return NewLine(Task, s), true
 	}
+	if m := boxRE.FindStringSubmatch(s); m != nil {
+		if m[1] != " " {
+			mark = Done
+		}
+		return NewLine(mark, m[2]), true
+	}
 	for _, p := range []struct {
 		start string
 		mark  rune
-	}{{"- ", Note}, {"– ", Note}, {"o ", Event}, {"○ ", Event}, {"* ", Task}, {"• ", Task}} {
+	}{{"- ", Note}, {"– ", Note}, {"o ", Event}, {"○ ", Event}, {"* ", Task}, {"• ", Task}, {"~ ", Waiting}} {
 		if rest, ok := strings.CutPrefix(s, p.start); ok {
 			mark, s = p.mark, strings.TrimSpace(rest)
 			break
@@ -140,17 +153,21 @@ func Copied(s string) (Line, bool) {
 // Editable is the line as someone would type it, the opposite of Typed.
 func (l Line) Editable() string {
 	l.Text = Clean(l.Text)
-	mark, plain, sure := Task, "", "* "
+	mark, starts := Task, []string{"", "* ", "• "}
 	switch l.Mark {
 	case Note:
-		mark, plain, sure = Note, "- ", "– "
+		mark, starts = Note, []string{"- ", "– "}
 	case Event:
-		mark, plain, sure = Event, "o ", "○ "
+		mark, starts = Event, []string{"o ", "○ "}
+	case Waiting:
+		mark, starts = Waiting, []string{"~ "}
 	}
-	if t, ok := Typed(plain + l.Text); ok && t.Mark == mark && t.Text == l.Text {
-		return plain + l.Text
+	for _, s := range starts {
+		if t, ok := Typed(s + l.Text); ok && t.Mark == mark && t.Text == l.Text {
+			return s + l.Text
+		}
 	}
-	return sure + l.Text
+	return starts[len(starts)-1] + l.Text
 }
 
 // Clean takes out control characters, so nothing in a page can steer the terminal.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,12 +27,20 @@ const usage = `9mm: a bullet journal on scrap paper
   9mm fix the tap +kitchen     add a task
   9mm - the tap drips          add a note
   9mm o 2:00 dentist           add an event
+  9mm '~ Sam: the keys'        add a task that waits on someone
+  9mm --on thu o 2:00 dentist  add to another day
+  9mm --every mon trash day    add a chore that comes back
+  9mm --done tap               tick off the task that says tap
   9mm +kitchen                 show a project
 
-  --done WORDS tick off the task that has these words
   --today      print today's page
-  --week       print this week
+  --yesterday  print the last page before today
+  --week       print this week, or --week last, next, -2
+  --on DAY     print a day: thu, last fri, -3, +21, 1/14
+               any of these takes a +project: --week last +kitchen
   --find WORDS print the lines that have these words
+  --left       print what's left today, for a prompt or a status bar
+  --every      list the chores: mon, mon,thu, weekday, day, 1, 4/15
   --scrap      print the scrap sheet
   --projects   list the projects
   --dir PATH   keep the pages somewhere else (or set JOURNAL_9MM)
@@ -97,10 +106,10 @@ flags:
 		case "--version", "-v":
 			fmt.Fprintln(out, "9mm", built())
 			return nil
-		case "--today", "--week", "--scrap", "--projects":
+		case "--today", "--yesterday", "--scrap", "--projects", "--left":
 			show, args = a, args[1:]
 			continue
-		case "--find", "--done":
+		case "--find", "--done", "--on", "--every", "--week":
 			show, args = a, args[1:]
 			break flags
 		case "--":
@@ -121,12 +130,51 @@ flags:
 		}
 	}()
 	today := journal.Date(time.Now())
+	if h, err := os.UserHomeDir(); err == nil && len(args) > 1 && args[0] == h {
+		args[0] = "~" // the shell put the home folder where a ~ was typed
+	}
 	text := strings.Join(args, " ")
 	if (show == "--find" || show == "--done") && strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%s needs a word to look for", show)
 	}
-	if show != "" && show != "--find" && show != "--done" && len(args) > 0 {
-		return fmt.Errorf("%s stands on its own", show)
+	day, only := today, ""
+	switch show {
+	case "--on":
+		var ok bool
+		if day, args, ok = onDay(args, today); !ok {
+			return fmt.Errorf("--on needs a day: thu, last fri, +21, 1/14 or 2027-01-14")
+		}
+		text = strings.Join(args, " ")
+		if ps := journal.Projects(text); len(ps) == 1 && strings.EqualFold(text, "+"+ps[0]) {
+			only, text = ps[0], ""
+		}
+		if text == "" {
+			show = "--today"
+		}
+	case "--today", "--yesterday", "--week":
+		if n := len(args); n > 0 {
+			if ps := journal.Projects(args[n-1]); len(ps) == 1 && strings.EqualFold(args[n-1], "+"+ps[0]) {
+				only, args = ps[0], args[:n-1]
+			}
+		}
+		if show == "--week" && len(args) > 0 {
+			var ok bool
+			if day, ok = someWeek(strings.Join(args, " "), today); !ok {
+				return fmt.Errorf("--week takes last, next, -2 or a day")
+			}
+			args = nil
+		}
+		fallthrough
+	case "--scrap", "--projects", "--left":
+		if len(args) > 0 {
+			return fmt.Errorf("%s stands on its own", show)
+		}
+	}
+	if show == "--left" {
+		if s := ui.Rounds(j.Left(today)); s != "" {
+			fmt.Fprintln(out, s)
+		}
+		return nil
 	}
 	if len(args) == 0 && show == "" && tty(in) && tty(out) {
 		return open(j)
@@ -135,22 +183,48 @@ flags:
 		return err
 	}
 	switch {
-	case show == "--today":
-		ls, err := j.Day(today)
+	case show == "--yesterday":
+		days, err := j.Days()
 		if err != nil {
 			return err
 		}
+		day = ""
+		for _, d := range days {
+			if d < today {
+				day = max(day, d)
+			}
+		}
+		if day == "" {
+			return fmt.Errorf("there's no page before today")
+		}
+		fallthrough
+	case show == "--today":
+		ls, err := j.Day(day)
+		if err != nil {
+			return err
+		}
+		if day != today {
+			fmt.Fprintln(out, heading(day))
+		}
 		for _, l := range ls {
-			fmt.Fprintln(out, journal.Clean(l.Raw))
+			if only == "" || names(l.Text, only) {
+				fmt.Fprintln(out, journal.Clean(l.Raw))
+			}
 		}
 		return nil
 	case show == "--week":
 		var all []journal.Found
-		for _, d := range journal.Week(today) {
-			all = append(all, j.Lines(d)...)
+		for _, d := range journal.Week(day) {
+			for _, f := range j.Lines(d) {
+				if only == "" || names(f.Line.Text, only) {
+					all = append(all, f)
+				}
+			}
 		}
 		list(all, out)
 		return nil
+	case show == "--every":
+		return every(j, today, text, out)
 	case show == "--done":
 		return done(j, today, text, out)
 	case show == "--find":
@@ -174,18 +248,22 @@ flags:
 		}
 		return err
 	case text != "":
-		if ps := journal.Projects(text); len(ps) == 1 && strings.EqualFold(text, "+"+ps[0]) {
+		if ps := journal.Projects(text); show == "" && len(ps) == 1 && strings.EqualFold(text, "+"+ps[0]) {
 			return project(j, ps[0], out)
 		}
 		l, ok := journal.Typed(text)
 		if !ok {
 			return fmt.Errorf("nothing to write down")
 		}
-		if _, err := j.Add(today, l); err != nil {
+		if _, err := j.Add(day, l); err != nil {
 			return err
 		}
+		if day != today {
+			fmt.Fprintln(out, heading(day))
+		}
 		fmt.Fprintln(out, l.Raw)
-		return nil
+		_, err := j.Roll(today) // an open task on an older page comes along
+		return err
 	case tty(in):
 		return fmt.Errorf("the journal needs a terminal to open in (9mm --today prints the page)")
 	}
@@ -213,6 +291,62 @@ flags:
 	return nil
 }
 
+// onDay takes a day off the front of what was typed. It can be up to three words: jan 14 2027.
+func onDay(args []string, today string) (day string, rest []string, ok bool) {
+	for n := min(3, len(args)); n > 0; n-- {
+		if d, ok := journal.ParseDay(strings.Join(args[:n], " "), today, len(args) == n); ok {
+			return d, args[n:], true
+		}
+	}
+	return "", nil, false
+}
+
+// someWeek reads last, next, -2 or +1 in weeks, or the week a day is in.
+func someWeek(s, today string) (string, bool) {
+	switch s {
+	case "this":
+		return today, true
+	case "last":
+		return journal.AddDays(today, -7), true
+	case "next":
+		return journal.AddDays(today, 7), true
+	}
+	if n, err := strconv.Atoi(s); err == nil && (s[0] == '-' || s[0] == '+') {
+		return journal.AddDays(today, 7*n), true
+	}
+	return journal.ParseDay(s, today, true)
+}
+
+// names says a line is in a project.
+func names(text, project string) bool {
+	for _, p := range journal.Projects(text) {
+		if p == project {
+			return true
+		}
+	}
+	return false
+}
+
+// every adds a chore, or lists them.
+func every(j *journal.Journal, today, text string, out io.Writer) error {
+	if text == "" {
+		cs, err := j.Chores()
+		for _, c := range cs {
+			fmt.Fprintln(out, c.When, c.Words)
+		}
+		return err
+	}
+	c, ok := journal.ParseChore(text)
+	if !ok {
+		return fmt.Errorf("--every needs a day and what to do: mon take out the trash (or mon,thu, weekday, day, 1, 4/15)")
+	}
+	if _, err := j.AddChore(c, today); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, c.When, c.Words)
+	return nil
+}
+
 func project(j *journal.Journal, name string, out io.Writer) error {
 	found, err := j.Project(name)
 	if err != nil {
@@ -230,7 +364,7 @@ func done(j *journal.Journal, today, text string, out io.Writer) error {
 	ls := j.Lines(today)
 	var open, same []journal.Found
 	for _, f := range ls {
-		if f.Line.Mark != journal.Task || !journal.Has(f.Line.Text, text) {
+		if !f.Line.Open() || !journal.Has(f.Line.Text, text) {
 			continue
 		}
 		open = append(open, f)
@@ -245,14 +379,23 @@ func done(j *journal.Journal, today, text string, out io.Writer) error {
 	case 0:
 		return fmt.Errorf("no open task today says %s", journal.Clean(text))
 	case 1:
-		if _, err := j.Toggle(open[0].Ref); err != nil {
+		l := open[0].Line.Set(journal.Done, open[0].Line.Text)
+		if _, err := j.Change(open[0].Ref, func(journal.Line) *journal.Line { return &l }); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, open[0].Line.Set(journal.Done, open[0].Line.Text).Raw)
+		fmt.Fprintln(out, l.Raw)
 		return nil
 	}
 	list(open, out)
 	return fmt.Errorf("%d tasks say %s, so none is ticked", len(open), journal.Clean(text))
+}
+
+func heading(date string) string {
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return "scrap sheet"
+	}
+	return date + t.Format(" Monday")
 }
 
 // list prints lines under the day they're on.
@@ -263,13 +406,7 @@ func list(found []journal.Found, out io.Writer) {
 			if i > 0 {
 				fmt.Fprintln(out)
 			}
-			head := f.Date
-			if head == "" {
-				head = "scrap sheet"
-			} else if t, err := time.Parse("2006-01-02", head); err == nil {
-				head += t.Format(" Monday")
-			}
-			fmt.Fprintln(out, head)
+			fmt.Fprintln(out, heading(f.Date))
 			last = f.Date
 		}
 		if f.Date == "" {

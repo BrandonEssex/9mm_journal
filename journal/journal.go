@@ -25,6 +25,7 @@ type Journal struct {
 	Store Store
 	// Skipped is a page that couldn't be read when the pages were last gone through, and why. The rest still works.
 	Skipped error
+	pages   map[string]page
 }
 
 // Ref points at one line. Raw is what it said when it was read, so a line that moved is found again and one that
@@ -190,12 +191,38 @@ func (j *Journal) Day(date string) ([]Line, error) {
 }
 
 // old reads a page while going through all of them. One that can't be read is left out, and said.
-func (j *Journal) old(date string) []Line {
-	ls, err := j.Day(date)
+func (j *Journal) old(date string) []Line { return j.page(date).lines }
+
+// page is a day's lines and the projects they name, kept until the file changes. They're only for looking at.
+type page struct {
+	data      []byte
+	lines     []Line
+	all, open []string
+}
+
+func (j *Journal) page(date string) page {
+	b, err := j.Store.Read(dayFile(date))
 	if err != nil {
 		j.Skipped = err
+		return page{}
 	}
-	return ls
+	if p, ok := j.pages[date]; ok && bytes.Equal(p.data, b) {
+		return p
+	}
+	p := page{data: bytes.Clone(b), lines: parse(b)}
+	for _, l := range p.lines {
+		if ps := Projects(l.Text); !l.Gone() {
+			p.all = append(p.all, ps...)
+			if l.Open() {
+				p.open = append(p.open, ps...)
+			}
+		}
+	}
+	if j.pages == nil {
+		j.pages = map[string]page{}
+	}
+	j.pages[date] = p
+	return p
 }
 
 // Days are the dates that have a page, oldest first.
@@ -268,20 +295,61 @@ func (j *Journal) Change(r Ref, f func(Line) *Line) (Undo, error) {
 	})
 }
 
-// Toggle ticks a task, or opens it again.
+// Toggle ticks a task, or opens it again. Something that was waiting is open from now.
 func (j *Journal) Toggle(r Ref) (Undo, error) {
-	return j.Change(r, func(l Line) *Line {
-		switch l.Mark {
-		case Task:
-			l = l.Set(Done, l.Text)
-		case Done:
-			l = l.Set(Task, l.Text)
+	return j.turn(r, map[rune]rune{Task: Done, Done: Task, Waiting: Task})
+}
+
+// Wait parks a task until someone else has done their part, or takes it up again.
+func (j *Journal) Wait(r Ref) (Undo, error) {
+	return j.turn(r, map[rune]rune{Task: Waiting, Waiting: Task})
+}
+
+// turn gives a line its next mark. The days something waited aren't held against it: its count starts again.
+func (j *Journal) turn(r Ref, next map[rune]rune) (Undo, error) {
+	return j.do(func(t *tx) error {
+		ls, err := t.lines(r.File)
+		if err != nil {
+			return err
 		}
-		return &l
+		i, err := find(ls, r)
+		if err != nil {
+			return err
+		}
+		l := ls[i]
+		to, ok := next[l.Mark]
+		if !ok {
+			return nil
+		}
+		ls[i] = l.Set(to, l.Text)
+		if err := t.putLines(r.File, ls); err != nil || l.Mark != Waiting {
+			return err
+		}
+		return t.jot(keptFile, strings.TrimSuffix(r.File, ".txt"), l.Text)
 	})
 }
 
-// MoveTo sends a task to a later day and leaves a > behind.
+// Swap puts two lines of a day in each other's place.
+func (j *Journal) Swap(a, b Ref) (Undo, error) {
+	return j.do(func(t *tx) error {
+		ls, err := t.lines(a.File)
+		if err != nil {
+			return err
+		}
+		i, err := find(ls, a)
+		if err != nil {
+			return err
+		}
+		k, err := find(ls, b)
+		if err != nil || a.File != b.File {
+			return ErrChanged
+		}
+		ls[i], ls[k] = ls[k], ls[i]
+		return t.putLines(a.File, ls)
+	})
+}
+
+// MoveTo sends a line to another day and leaves a > behind.
 func (j *Journal) MoveTo(r Ref, date string) (Undo, error) {
 	return j.do(func(t *tx) error {
 		if r.File == dayFile(date) {
@@ -295,14 +363,16 @@ func (j *Journal) MoveTo(r Ref, date string) (Undo, error) {
 		if err != nil {
 			return err
 		}
-		if ls[i].Mark != Task {
-			return errors.New("only an open task can move")
+		switch ls[i].Mark {
+		case Task, Waiting, Event, Note:
+		default:
+			return errors.New("only an open task, an event or a note can move")
 		}
 		to, err := t.lines(dayFile(date))
 		if err != nil {
 			return err
 		}
-		if err := t.putLines(dayFile(date), append(to, NewLine(Task, ls[i].Text))); err != nil {
+		if err := t.putLines(dayFile(date), append(to, NewLine(ls[i].Mark, ls[i].Text))); err != nil {
 			return err
 		}
 		ls[i] = ls[i].Set(Moved, ls[i].Text)
@@ -333,10 +403,15 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 			break
 		}
 		for _, l := range j.old(d) {
-			open = open || l.Mark == Task
+			open = open || l.Open()
 		}
 	}
-	if !open {
+	last, err := j.Store.Read(everyDone)
+	if err != nil {
+		j.Skipped = err
+	}
+	chores := len(j.due(string(last), today)) > 0 && !(strings.TrimSpace(string(last)) >= today)
+	if !open && !chores {
 		return 0, nil, nil
 	}
 	n := 0
@@ -349,8 +424,8 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 		// keeps it to one copy.
 		have := map[string]int{}
 		for _, l := range now {
-			if l.Mark == Task {
-				have[l.Text]++
+			if l.Open() {
+				have[string(l.Mark)+l.Text]++
 			}
 		}
 		var come []Line
@@ -370,14 +445,14 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 			}
 			hit := false
 			for i, l := range ls {
-				if l.Mark != Task {
+				if !l.Open() {
 					continue
 				}
 				hit = true
-				if have[l.Text] > 0 {
-					have[l.Text]--
+				if have[string(l.Mark)+l.Text] > 0 {
+					have[string(l.Mark)+l.Text]--
 				} else {
-					come = append(come, l.Set(Task, l.Text))
+					come = append(come, l.Set(l.Mark, l.Text))
 				}
 				ls[i] = l.Set(Moved, l.Text)
 				n++
@@ -386,8 +461,29 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 				from = append(from, page{dayFile(d), ls})
 			}
 		}
+		last, err := t.read(everyDone)
+		if err != nil {
+			return err
+		}
+		chores = chores && !(strings.TrimSpace(string(last)) >= today) // another copy may just have done it
+		if chores {
+			there := map[string]bool{}
+			for _, l := range append(append([]Line{}, come...), now...) {
+				there[l.Text] = there[l.Text] || !l.Gone()
+			}
+			for _, l := range j.due(string(last), today) {
+				if !there[l.Text] {
+					come = append(come, l)
+				}
+			}
+		}
 		if err := t.putLines(dayFile(today), append(come, now...)); err != nil {
 			return err
+		}
+		if chores {
+			if err := t.put(everyDone, []byte(today+"\n")); err != nil {
+				return err
+			}
 		}
 		for _, p := range from {
 			if err := t.putLines(p.file, p.lines); err != nil {
@@ -595,35 +691,65 @@ func Has(text, words string) bool {
 
 // ProjectNames lists every project, the most recently written about first.
 func (j *Journal) ProjectNames() ([]string, error) {
+	all, _, err := j.ProjectsNow("")
+	return all, err
+}
+
+// fresh is how many days a project with nothing open on it stays in sight.
+const fresh = 14
+
+// ProjectsNow lists every project, and by name the ones in use: with an open task, a place on the scrap sheet, or a
+// line from the last two weeks or later.
+func (j *Journal) ProjectsNow(today string) (all, live []string, err error) {
 	days, err := j.Days()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	seen := map[string]bool{}
-	var out []string
-	add := func(text string) {
-		for _, p := range Projects(text) {
+	seen, now := map[string]bool{}, map[string]bool{}
+	add := func(ps []string, use bool) {
+		for _, p := range ps {
 			if !seen[p] {
 				seen[p] = true
-				out = append(out, p)
+				all = append(all, p)
+			}
+			if use && !now[p] {
+				now[p] = true
+				live = append(live, p)
 			}
 		}
 	}
+	since := AddDays(today, -fresh)
 	for i := len(days) - 1; i >= 0; i-- {
-		for _, l := range j.old(days[i]) {
-			if !l.Gone() {
-				add(l.Text)
-			}
-		}
+		p := j.page(days[i])
+		add(p.all, days[i] >= since)
+		add(p.open, true)
 	}
 	b, err := j.Store.Read(ScrapFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, l := range strings.Split(string(b), "\n") {
-		add(l)
+		add(Projects(l), true)
 	}
-	return out, nil
+	sort.Strings(live)
+	return all, live, nil
+}
+
+// Left counts today's tasks, the ones on their way from earlier days too, without writing anything.
+func (j *Journal) Left(today string) (left, done int) {
+	peek := &Journal{Store: &over{Store: j.Store, now: map[string][]byte{}}}
+	if _, err := peek.Roll(today); err != nil {
+		peek = j
+	}
+	for _, l := range peek.old(today) {
+		switch l.Mark {
+		case Task:
+			left++
+		case Done:
+			done++
+		}
+	}
+	return left, done
 }
 
 // Scrap reads the scrap sheet.

@@ -6,6 +6,8 @@ A bullet journal on scrap paper, for the terminal. [Try it in the browser](https
 
 ![Adding a task, a note and an event, ticking one off, moving words on the scrap sheet, the week, a project page that filled itself in, and finding a word](docs/9mm.gif)
 
+It's for people who live in a terminal and keep their list on the back of an envelope.
+
 Open it and type. Put `+kitchen` on any line and the kitchen page fills itself in. What you don't finish follows you to
 the next day, and after three moves it asks whether to keep it or let it go.
 
@@ -49,19 +51,28 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 9mm fix the tap +kitchen     add a task from anywhere
 9mm - it drips               a note
 9mm o 2:00 dentist           an event
+9mm --on thu call Sam        a task for another day
+9mm '~ Sam: the keys'        a task that waits on someone
+9mm --every mon trash day    a chore that comes back
 9mm --done tap               tick off a task
 9mm +kitchen                 show a project
 9mm --week                   print this week
 9mm --find tap               find a line
 ```
 
-Inside, `tab` turns the page, `ctrl+f` finds a line, and `?` shows the keys. On the scrap sheet you can type
-anywhere, and nothing moves unless you move it.
+Inside, `tab` turns the page, `ctrl+g` turns to a day, `ctrl+f` finds a line, and `?` shows the keys. On the scrap sheet
+you can type anywhere, and nothing moves unless you move it. `ctrl+c` closes it. There's nothing to save.
+
+In your shell's startup file, `9mm --today` prints the page in each new window. For tmux,
+`set -g status-right '#(9mm --left)'` keeps what's left today in the status bar.
 
 ## Your pages are yours
 
 They're plain text in `~/9mm_journal`: one file a day, and `scrap.txt`. No account, no sync, no network. Edit them with
 anything. To keep them somewhere else, set `JOURNAL_9MM` to a folder.
+
+For two computers, make that a folder that syncs, like one in iCloud Drive, Dropbox or Syncthing. A phone can read and edit
+the same pages in any plain text editor. Let one computer finish syncing before you write on the other.
 
 [FORMAT.md](FORMAT.md) says exactly how the files work, so your own scripts can use them. [SCOPE.md](SCOPE.md) says what
 9mm leaves out on purpose, and [CHANGELOG.md](CHANGELOG.md) says what's new.

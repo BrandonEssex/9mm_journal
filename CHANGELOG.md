@@ -1,22 +1,37 @@
 # What changed
 
-## v0.1.2
+## v0.2.0
+
+New:
 
 - **Windows:** `irm https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.ps1 | iex` in PowerShell.
+- **Homebrew:** `brew tap brandonessex/9mm https://github.com/BrandonEssex/9mm_journal`, then `brew install brandonessex/9mm/ninemm`.
+- **Find:** `ctrl+f` looks through every page and the scrap sheet as you type, and `enter` opens the page. `9mm --find tap` prints the same.
+- **Week:** Monday to Sunday on one page. `9mm --week` prints it, and `--week last` the one before.
+- **Other days:** `ctrl+g` turns to a day, or sends the picked line there. Type `thu`, `+21`, `1/14` or `last fri`. From a shell, `9mm --on thu o 2:00 dentist`.
+- **Waiting:** `~ Sam: the keys` is a task that waits on someone. It moves along each day, but 9mm doesn't count it or ask about it. `~` on a picked task does the same.
+- **Chores:** `9mm --every mon take out the trash` puts it on the page each Monday. They're kept in `every.txt`, a line each.
+- **Order:** `shift+↑` and `shift+↓` move a line on its page.
 - **Done:** `9mm --done tap` ticks off a task without opening the app.
-- **Undo:** `ctrl+y` puts back what `ctrl+z` took. On the scrap sheet, undo goes one line at a time.
+- **What's left:** `9mm --left` prints the gauge for a prompt or a status bar, and `9mm --yesterday` prints the last page before today.
+- `+kitchen` alone opens the kitchen page, and only projects in use have a tab.
+- `ctrl+t` on the scrap sheet sends the whole scrap to today, a task for each line.
+- `- [ ] words` from a Markdown list is a task, and `- [x] words` a done one.
+- `ctrl+y` puts back what `ctrl+z` took. On the scrap sheet, undo goes one line at a time.
+- The crosshair in the corner has a crystal in the middle.
+
+Fixed:
+
 - Deleting a line, or letting a task go, says so and says how to get it back.
 - A task written on an older page, or opened again there, comes to today at once.
-- Find also shows tasks you let go, on the page where they were last seen.
+- Pages that aren't UTF-8 keep their letters when a task moves.
+- Typing between two words on the scrap sheet no longer joins them.
+- After a line is changed, the same line is still the one picked.
+- One page that can't be read no longer stops the others.
+- Wide characters, such as Japanese, no longer push the cursor out of sight.
 - "o ring for the pump" and "x ray the weld" are tasks now, and `* ` makes any line one.
+- Nested tasks keep their indent, `~` works in `--dir`, and looking at a line doesn't rewrite it.
 - The gauge no longer loses rounds when there are many projects.
-
-## v0.1.1
-
-- **Find:** `ctrl+f` looks through every page and the scrap sheet as you type, and `enter` opens the page. `9mm --find tap` prints the same.
-- **Week:** a new page with Monday to Sunday on it. `←` and `→` turn the week. `9mm --week` prints it.
-- **Homebrew:** `brew tap brandonessex/9mm https://github.com/BrandonEssex/9mm_journal`, then `brew install brandonessex/9mm/ninemm`.
-- The crosshair in the corner has a crystal in the middle.
 
 ## v0.1.0
 

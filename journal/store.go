@@ -120,6 +120,21 @@ func (d *Dir) Lock() (func(), error) {
 	return lockFile(d.file(".lock"))
 }
 
+// over is a Store on top of another one. What's written stays here.
+type over struct {
+	Store
+	now map[string][]byte
+}
+
+func (o *over) Read(name string) ([]byte, error) {
+	if b, ok := o.now[name]; ok {
+		return b, nil
+	}
+	return o.Store.Read(name)
+}
+func (o *over) Write(name string, data []byte) error { o.now[name] = data; return nil }
+func (o *over) Lock() (func(), error)                { return func() {}, nil }
+
 // Mem is a Store in memory, for tests and the try-it page.
 type Mem struct {
 	mu    sync.Mutex

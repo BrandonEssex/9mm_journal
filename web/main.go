@@ -17,7 +17,6 @@ func main() {
 	on := func(n int) string { return journal.Date(time.Now().AddDate(0, 0, n)) + ".txt" }
 	mem := journal.NewMem()
 	for name, page := range map[string]string{
-		on(-3): "> return the library books\n",
 		on(-2): "> return the library books\n> call the plumber +kitchen\nx measure the counter +kitchen\n",
 		on(-1): "• return the library books\n• call the plumber +kitchen\n– readers liked the short one +newsletter\n",
 		on(0):  "○ 2:00 dentist\nx pick a photo +newsletter\n– the tap drips more when it's cold +kitchen\n",

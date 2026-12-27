@@ -56,7 +56,7 @@ func seen(s string) int {
 func (m *Model) View() string {
 	w, h := max(m.W, 10), max(m.H, 4)
 	if m.help {
-		return pad(m.helpPage(w), w, h)
+		return pad(m.helpPage(w, h), w, h)
 	}
 	out := []string{m.head(w), ""}
 	foot := m.foot(w)
@@ -113,16 +113,25 @@ func (m *Model) head(w int) string {
 		}
 		return n - 3
 	}
+	cut := size(0, len(tabs)-1) > room
+	if cut {
+		room -= 2 // for the … at the end
+	}
 	for from < at && size(from, at) > room {
 		from++
 	}
 	s, used := " ", 0
+	if from > 0 {
+		s = paint(dim, "…")
+	}
 	for i := from; i < len(tabs); i++ {
 		t := fit(tabs[i], max(room, 4))
 		if i > from {
 			t = "   " + t
 		}
 		if used+width(t) > room {
+			s += paint(dim, " …")
+			used += 2
 			break
 		}
 		if i == at {
@@ -152,14 +161,17 @@ func (m *Model) gauge() (string, int) {
 			spent++
 		}
 	}
-	if left+spent == 0 {
-		return "", 0
-	}
+	s := Rounds(left, spent)
+	full := strings.TrimRight(s, "▯")
+	return paint(yellow, full) + paint(dim, s[len(full):]), width(s)
+}
+
+// Rounds is the magazine: what's left today, and what's spent. With too many to draw, it's a count.
+func Rounds(left, spent int) string {
 	if left+spent > 15 {
-		s := fmt.Sprintf("%d of %d left", left, left+spent)
-		return paint(yellow, s), width(s)
+		return fmt.Sprintf("%d of %d left", left, left+spent)
 	}
-	return paint(yellow, strings.Repeat("▮", left)) + paint(dim, strings.Repeat("▯", spent)), left + spent
+	return strings.Repeat("▮", left) + strings.Repeat("▯", spent)
 }
 
 // mark draws what starts a line, two cells wide. A task is a round; done, the brass is left.
@@ -175,6 +187,8 @@ func mark(r rune) string {
 		return paint(cyan, "○ ")
 	case journal.Note:
 		return paint(dim, "– ")
+	case journal.Waiting:
+		return paint(cyan, "~ ")
 	}
 	return paint(dim, string(r)+" ")
 }
@@ -215,7 +229,7 @@ func (m *Model) list(w, h int) []string {
 	}
 	if len(m.items) == 0 {
 		if h > 10 && m.date == m.day {
-			out = append(out, "", "  Type something and press Enter.")
+			out = append(out, "", "  Type something and press Enter.", "", paint(dim, "  Put +kitchen on it, and it's on the kitchen page too."))
 		} else {
 			out = append(out, paint(dim, "   Nothing here."))
 		}
@@ -243,7 +257,7 @@ func (m *Model) list(w, h int) []string {
 		on := i == m.sel
 		base := ""
 		switch it.line.Mark {
-		case journal.Done, journal.Moved, journal.Scheduled:
+		case journal.Done, journal.Moved, journal.Scheduled, journal.Waiting:
 			base = dim
 		}
 		if on && base == "" {
@@ -301,18 +315,37 @@ func (m *Model) foot(w int) []string {
 			note = " " + paint(yellow, fit("“"+journal.Clean(m.ask.line.Text)+"”", w-2-width(tail))+tail)
 		}
 	}
+	if m.going {
+		say := "Like thu, +21, 1/14 or last fri."
+		if d, ok := m.dayTyped(); ok {
+			say = m.dayName(d)
+		} else if len(m.input) > 0 {
+			say = "That isn't a day yet. " + say
+			if m.sending() != nil {
+				say = "That isn't a day from today on. Like thu, +21 or 1/14."
+			}
+		}
+		keys := "enter turn to that day   esc back"
+		if it := m.sending(); it != nil {
+			keys = "enter send it there   esc back   “" + journal.Clean(it.line.Text) + "”"
+		}
+		return []string{m.prompt(w), " " + paint(yellow, fit(say, w-2)), " " + paint(dim, fit(keys, w-2))}
+	}
 	if m.tab == scrap {
-		keys := "shift+arrows move words   ^t to today   ^f find   tab next   ? keys"
+		keys := "shift+arrows move words   ^t to today   ^f find   ^g day   tab next   ? keys"
 		return []string{note, " " + paint(dim, fit(keys, w-2))}
 	}
-	keys := "- note   o event   +word project   ↑ pick   ^f find   tab next   ? keys"
+	keys := "- note   o event   ↑ pick   ^f find   ^g day   tab next   ? keys   ^c quit"
+	if w < 76 {
+		keys = "? keys   ^c quit   tab next   ↑ pick   - note   o event"
+	}
 	switch {
 	case m.tab == find:
 		keys = "↑ ↓ pick a line   enter open its page   esc back"
 	case m.edit != nil:
 		keys = "enter save   esc leave it as it was"
 	case m.sel >= 0:
-		keys = "space done   > tomorrow   enter edit   ^d delete   ^z undo   esc back"
+		keys = "space done  > tomorrow  ^g day  ~ wait  shift+↑ move  enter edit  ^d delete"
 	}
 	return []string{m.prompt(w), note, " " + paint(dim, fit(keys, w-2))}
 }
@@ -343,6 +376,10 @@ func (m *Model) prompt(w int) string {
 		lead = paint(accent, " find ›") + " "
 		room = max(w-10, 3)
 	}
+	if m.going {
+		lead = paint(accent, " day ›") + " "
+		room = max(w-9, 3)
+	}
 	from := 0
 	for from < m.cur && width(string(m.input[from:m.cur])) >= room {
 		from++
@@ -360,7 +397,7 @@ func (m *Model) prompt(w int) string {
 		}
 		used += rw
 	}
-	if m.cur == len(m.input) && m.sel < 0 || m.cur == len(m.input) && len(m.input) > 0 {
+	if m.cur == len(m.input) && (m.sel < 0 || m.going) || m.cur == len(m.input) && len(m.input) > 0 {
 		s += paint(invert, " ")
 	}
 	return lead + s
@@ -433,8 +470,8 @@ func (m *Model) sheetView(w, h int) []string {
 	return out
 }
 
-func (m *Model) helpPage(w int) []string {
-	rows := []string{" " + paint(bold, "9mm") + "  a bullet journal on scrap paper" + paint(dim, "   any key closes this"), ""}
+func (m *Model) helpPage(w, h int) []string {
+	var rows []string
 	part := func(name string, keys ...string) {
 		rows = append(rows, " "+paint(accent, name))
 		for i := 0; i < len(keys); i += 2 {
@@ -442,11 +479,27 @@ func (m *Model) helpPage(w int) []string {
 		}
 	}
 	if m.tab == scrap {
-		part("Scrap sheet", "arrows", "go anywhere and type", "shift+arrows", "move the words you're on", "^t", "copy them to today", "^d", "delete them")
+		part("Scrap sheet", "arrows", "go anywhere and type", "shift+arrows", "move the words you're on", "^t", "send them to today", "^d", "delete them")
 	} else {
-		part("Write", "words", "a task (* words, if they start with a mark)", "- words", "a note", "o words", "an event", "+word", "put the line in a project")
-		part("Pick a line with ↑ ↓", "space", "done, or not done", ">", "move it to tomorrow", "enter", "change it", "^d", "delete it")
+		part("Write", "words", "a task (* words, if they start with a mark)", "- words", "a note", "o words", "an event",
+			"~ words", "a task that waits on someone", "+word", "put the line in a project, or alone, open it")
+		part("Pick a line with ↑ ↓", "space", "done, or not done", "~", "wait on someone, or stop waiting", ">  ^g", "move it to tomorrow, or another day",
+			"shift+↑ ↓", "move it up or down", "enter", "change it", "^d", "delete it")
 	}
-	part("Anywhere", "tab", "next page", "^f", "find a line", "← →", "the day, or week, before or after", "^z  ^y", "undo, redo", "^c", "quit")
-	return rows
+	part("Anywhere", "tab", "next page", "← →", "the day, or week, before or after", "^g", "turn to a day: thu, +21, 1/14",
+		"^f", "find a line", "^z  ^y", "undo, redo", "^c", "quit")
+	if len(rows)+2 > h { // a small window: the keys say enough without the headings
+		all := rows
+		rows = nil
+		for _, r := range all {
+			if strings.HasPrefix(r, "   ") {
+				rows = append(rows, r)
+			}
+		}
+	}
+	top := " " + paint(bold, "9mm") + "  a bullet journal on scrap paper" + paint(dim, "   any key closes this")
+	if len(rows)+2 > h {
+		return append([]string{top}, rows...)
+	}
+	return append([]string{top, ""}, rows...)
 }

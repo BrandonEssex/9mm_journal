@@ -427,3 +427,114 @@ func TestCopied(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDay(t *testing.T) {
+	const today = "2027-01-05" // a Tuesday
+	for s, w := range map[string]string{
+		"today": today, "Tomorrow": "2027-01-06", "yesterday": "2027-01-04",
+		"thu": "2027-01-07", "tuesday": "2027-01-12", "mon": "2027-01-11", "last fri": "2027-01-01", "last tue": "2026-12-29",
+		"last mon": "2027-01-04", "next mon": "2027-01-11", "next thu": "2027-01-14", "next sun": "2027-01-17",
+		"+21": "2027-01-26", "+3w": "2027-01-26", "-1": "2027-01-04", "+2d": "2027-01-07",
+		"1/14": "2027-01-14", "1/4": "2028-01-04", "jan 14": "2027-01-14", "14 January": "2027-01-14", "sept. 3": "2027-09-03",
+		"jan 14, 2029": "2029-01-14", "2/29": "2028-02-29", "2027-03-01": "2027-03-01", "15": "2027-01-15", "3rd": "2027-02-03",
+		"2/30": "", "13/1": "", "someday": "", "th": "", "": "", "0": "", "last": "", "0/3": "", "2027-02-30": "", "last 5": "",
+	} {
+		if d, ok := ParseDay(s, today, false); d != w && (ok || w != "") {
+			t.Errorf("%q: %q, not %q", s, d, w)
+		}
+	}
+	for s, w := range map[string]string{"1/4": "2027-01-04", "12/20": "2026-12-20", "1/14": "2027-01-14"} {
+		if d, _ := ParseDay(s, today, true); d != w {
+			t.Errorf("near %q: %q, not %q", s, d, w)
+		}
+	}
+}
+
+func TestChores(t *testing.T) {
+	for s, on := range map[string]string{
+		"mon trash": "2027-01-11", "mon,thu water": "2027-01-07", "weekday stretch": "2027-01-08", "day x": "2027-01-10",
+		"31 rent": "2027-02-28", "1 rent": "2027-02-01", "4/15 taxes": "2027-04-15", "Mondays trash": "2027-01-11",
+	} {
+		if c, ok := ParseChore(s); !ok || !c.On(on) || c.On(AddDays(on, 1)) && !strings.HasPrefix(s, "day") {
+			t.Error(s, ok)
+		}
+	}
+	for _, s := range []string{"mon", "", "someday x", "32 x", "13/1 x", "mon, x", "# a comment", "mon -"} {
+		if _, ok := ParseChore(s); ok {
+			t.Error(s)
+		}
+	}
+	every := "# mine\nmon take out trash\n1 pay rent +house\nsun o 10:00 market\ntue water plants\n"
+	j, m := book("every.txt", every, "2027-01-05.txt", "• water plants\n")
+	j.Roll("2027-01-05") // the first time, only today's, and it's there already
+	want(t, m, "2027-01-05.txt", "• water plants\n")
+	want(t, m, ".every", "2027-01-05\n")
+	m.Files["2027-01-05.txt"] = []byte("x water plants\n")
+	j.Roll("2027-01-05")
+	want(t, m, "2027-01-05.txt", "x water plants\n")
+	j.Roll("2027-02-02") // four weeks away: a missed chore comes once, a missed event doesn't
+	want(t, m, "2027-02-02.txt", "• take out trash\n• pay rent +house\n• water plants\n")
+	want(t, m, "every.txt", every)
+	j, m = book("every.txt", "sun take out trash\n", ".every", "2027-01-06\n")
+	if n, _ := j.Roll("2027-01-05"); n != 0 || len(m.Files) != 2 { // a clock set back
+		t.Error(n, m.Files)
+	}
+	c, _ := ParseChore("tue call Mom")
+	u, err := j.AddChore(c, "2027-01-05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "every.txt", "sun take out trash\ntue call Mom\n")
+	want(t, m, "2027-01-05.txt", "• call Mom\n")
+	j.Undo(u)
+	want(t, m, "every.txt", "sun take out trash\n")
+}
+
+func TestWaiting(t *testing.T) {
+	j, m := book("2027-01-01.txt", "~ Dave: rules +work\n")
+	for i := 2; i <= 6; i++ {
+		j.Roll("2027-01-0" + string(rune('0'+i)))
+	}
+	want(t, m, "2027-01-06.txt", "~ Dave: rules +work\n")
+	want(t, m, "2027-01-05.txt", "> Dave: rules +work\n")
+	if left, done := j.Left("2027-01-06"); left+done != 0 {
+		t.Error(left, done)
+	}
+	ls, _ := j.Day("2027-01-06")
+	if _, err := j.Toggle(Ref{"2027-01-06.txt", 0, ls[0].Raw}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-06.txt", "• Dave: rules +work\n")
+	if n, _ := j.Moves("2027-01-06", "Dave: rules +work"); n != 0 {
+		t.Error("the wait counted against it", n)
+	}
+	j.Wait(Ref{"2027-01-06.txt", 0, "• Dave: rules +work"})
+	want(t, m, "2027-01-06.txt", "~ Dave: rules +work\n")
+}
+
+func TestSwap(t *testing.T) {
+	j, m := book("2027-01-05.txt", "* a\nplain\n• b\n")
+	u, err := j.Swap(Ref{"2027-01-05.txt", 0, "* a"}, Ref{"2027-01-05.txt", 2, "• b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-05.txt", "• b\nplain\n* a\n")
+	j.Undo(u)
+	want(t, m, "2027-01-05.txt", "* a\nplain\n• b\n")
+}
+
+func TestProjectsNow(t *testing.T) {
+	j, _ := book("2026-01-05.txt", "x a +old\n• b +open\n", "2027-01-01.txt", "x c +new\n", "2027-02-01.txt", "○ d +ahead\n", "scrap.txt", "+idea\n")
+	all, live, err := j.ProjectsNow("2027-01-05")
+	if err != nil || strings.Join(live, " ") != "ahead idea new open" || len(all) != 5 {
+		t.Error(all, live, err)
+	}
+}
+
+func TestBoxes(t *testing.T) {
+	for s, w := range map[string]string{"- [ ] buy milk": "• buy milk", "* [x] buy milk": "x buy milk", "1. [ ] buy": "• buy", "- [X] a": "x a", "- [link] a": "– [link] a", "~ Dave": "~ Dave"} {
+		if l, ok := Typed(s); !ok || l.Raw != w {
+			t.Errorf("%q: %q", s, l.Raw)
+		}
+	}
+}
