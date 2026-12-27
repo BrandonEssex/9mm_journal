@@ -22,6 +22,7 @@ New:
 
 Fixed:
 
+- Undo works when another program has written on the same page since.
 - Deleting a line, or letting a task go, says so and says how to get it back.
 - A task written on an older page, or opened again there, comes to today at once.
 - Pages that aren't UTF-8 keep their letters when a task moves.

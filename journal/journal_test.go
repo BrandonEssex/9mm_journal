@@ -163,7 +163,7 @@ func TestUndo(t *testing.T) {
 	}
 	want(t, m, "2027-01-05.txt", "> a\n")
 	want(t, m, "2027-01-06.txt", "• a\n")
-	if err := j.Undo(u); err != nil {
+	if _, err := j.Undo(u); err != nil {
 		t.Fatal(err)
 	}
 	want(t, m, "2027-01-05.txt", "• a\n")
@@ -172,7 +172,7 @@ func TestUndo(t *testing.T) {
 	}
 	u, _ = j.Add("2027-01-05", NewLine(Task, "b"))
 	m.Files["2027-01-05.txt"] = []byte("• mine\n")
-	if err := j.Undo(u); !errors.Is(err, ErrChanged) {
+	if _, err := j.Undo(u); !errors.Is(err, ErrChanged) {
 		t.Error("undo wrote over a change:", err)
 	}
 	want(t, m, "2027-01-05.txt", "• mine\n")
@@ -537,4 +537,53 @@ func TestBoxes(t *testing.T) {
 			t.Errorf("%q: %q", s, l.Raw)
 		}
 	}
+}
+
+// Undo works when another program has written on the same page since, as long as the lines are still there.
+func TestUndoBesideOthers(t *testing.T) {
+	const f = "2027-01-05.txt"
+	at := func(j *Journal, i int) Ref { ls, _ := j.Day("2027-01-05"); return Ref{f, i, ls[i].Raw} }
+	for _, c := range []struct {
+		name, after, want, again string
+		act                      func(*Journal) (Undo, error)
+	}{
+		{"delete", "x a\n• c\n• new\n", "x a\n• b\n• c\n• new\n", "x a\n• c\n• new\n",
+			func(j *Journal) (Undo, error) { return j.LetGo(at(j, 1)) }},
+		{"tick", "• new\n• a\nx b\n", "• new\n• a\n• b\n", "• new\n• a\nx b\n",
+			func(j *Journal) (Undo, error) { return j.Toggle(at(j, 1)) }},
+		{"swap", "• b\n• a\nx c\n", "• a\n• b\nx c\n", "• b\n• a\nx c\n",
+			func(j *Journal) (Undo, error) { return j.Swap(at(j, 0), at(j, 1)) }},
+		{"add", "x a\n• b\n• c\n• d\n", "x a\n• b\n• c\n", "x a\n• b\n• c\n• d\n",
+			func(j *Journal) (Undo, error) { return j.Add("2027-01-05", NewLine(Task, "d")) }},
+	} {
+		j, m := book(f, "• a\n• b\n• c\n")
+		u, err := c.act(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Files[f] = []byte(c.after)
+		r, err := j.Undo(u)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		want(t, m, f, c.want)
+		if _, err := j.Undo(r); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		want(t, m, f, c.again)
+	}
+}
+
+// A nested task whose parent stays behind has nothing to hang from on the new page.
+func TestCarryAlone(t *testing.T) {
+	j, m := book("2027-01-03.txt", "• oscar\n", "2027-01-04.txt", "x papa\n  • seal kit\n• bay\n  – a note\n  • sweep\n    • corners\n")
+	j.Roll("2027-01-05")
+	want(t, m, "2027-01-05.txt", "• oscar\n• seal kit\n• bay\n  • sweep\n    • corners\n")
+}
+
+// A chore another program already wrote down, on a day 9mm wasn't opened, doesn't come again.
+func TestChoreDoneElsewhere(t *testing.T) {
+	j, m := book("every.txt", "sat trash\nsun rake\nsat sweep\n", ".every", "2027-01-01\n", "2027-01-02.txt", "x trash\n", ".letgo", "2027-01-03 sweep\n")
+	j.Roll("2027-01-05")
+	want(t, m, "2027-01-05.txt", "• rake\n")
 }

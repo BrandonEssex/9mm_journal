@@ -111,6 +111,21 @@ func (j *Journal) AddChore(c Chore, today string) (Undo, error) {
 	})
 }
 
+// dealt says a chore from an earlier day was written down there after all, by hand or by another program.
+func (j *Journal) dealt(text, from, today string) bool {
+	if j.jotted(letGoFile)[text] >= from {
+		return true
+	}
+	for d := from; d < today; d = AddDays(d, 1) {
+		for _, l := range j.old(d) {
+			if l.Text == text && l.Mark != Plain {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // due are the chores to write down today: today's, and tasks from days nobody opened the journal, each once.
 func (j *Journal) due(last, today string) []Line {
 	cs, err := j.Chores()
@@ -126,7 +141,9 @@ func (j *Journal) due(last, today string) []Line {
 		l, _ := Typed(c.Words)
 		for d := today; d >= from; d = AddDays(d, -1) {
 			if c.On(d) && (d == today || l.Open()) {
-				out = append(out, l)
+				if d == today || !j.dealt(l.Text, d, today) {
+					out = append(out, l)
+				}
 				break
 			}
 		}

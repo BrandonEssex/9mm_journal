@@ -28,6 +28,11 @@ else
   no "this needs curl or wget"
 fi
 
+# Something else may go by this name here. A link to it is easy to replace by accident.
+if [ -L "$bin/9mm" ]; then
+  no "$bin/9mm is a link to $(readlink "$bin/9mm"), so it was left alone. To put this one beside it: BIN=another/folder"
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 get "$from/$file" "$tmp/$file" || no "couldn't download $file"

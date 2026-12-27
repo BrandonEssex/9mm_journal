@@ -382,10 +382,11 @@ func (m *Model) back(from, to *[]journal.Undo, none string) {
 	}
 	u := (*from)[len(*from)-1]
 	*from = (*from)[:len(*from)-1]
-	if m.fail(m.J.Undo(u)) {
+	r, err := m.J.Undo(u)
+	if m.fail(err) {
 		return
 	}
-	*to = append(*to, u.Flip())
+	*to = append(*to, r)
 	m.carry()
 }
 

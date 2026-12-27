@@ -119,3 +119,15 @@ func TestSomeWeek(t *testing.T) {
 		}
 	}
 }
+
+func TestFinishWaiting(t *testing.T) {
+	dir := t.TempDir()
+	at := func(n int) string { return time.Now().AddDate(0, 0, n).Format("2006-01-02") }
+	os.WriteFile(filepath.Join(dir, at(0)+".txt"), []byte("~ Lee: the invoice\n"), 0o600)
+	if err := run([]string{"--dir", dir, "--done", "invoice"}, strings.NewReader(""), &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ".kept")); string(b) != at(0)+" Lee: the invoice\n" {
+		t.Errorf("%q", b)
+	}
+}

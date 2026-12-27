@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -153,35 +154,81 @@ func (j *Journal) do(f func(*tx) error) (Undo, error) {
 	return u, nil
 }
 
-// Flip is the undo of an undo.
-func (u Undo) Flip() Undo {
-	out := make(Undo, len(u))
-	for i, c := range u {
-		out[len(u)-1-i] = Change{c.name, c.after, c.before}
-	}
-	return out
-}
-
-// Undo puts the pages back, unless one has changed since.
-func (j *Journal) Undo(u Undo) error {
-	_, err := j.do(func(t *tx) error {
-		for _, c := range u {
-			b, err := t.read(c.name)
+// Undo puts the pages back, and returns what undoes that. Lines someone else changed since stay changed, but if it was
+// the same lines, nothing is done.
+func (j *Journal) Undo(u Undo) (Undo, error) {
+	return j.do(func(t *tx) error {
+		for i := len(u) - 1; i >= 0; i-- {
+			c := u[i]
+			now, err := t.read(c.name)
 			if err != nil {
 				return err
 			}
-			if !bytes.Equal(b, c.after) {
-				return ErrChanged
+			back := c.before
+			if !bytes.Equal(now, c.after) {
+				var ok bool
+				if back, ok = unmix(string(c.before), string(c.after), string(now)); !ok || c.name == ScrapFile {
+					return ErrChanged
+				}
 			}
-		}
-		for i := len(u) - 1; i >= 0; i-- {
-			if err := t.put(u[i].name, u[i].before); err != nil {
+			if err := t.put(c.name, back); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	return err
+}
+
+// unmix takes the step from before to after back out of a page that has changed again since.
+func unmix(before, after, now string) ([]byte, bool) {
+	b, a, n := rows(before), rows(after), rows(now)
+	top := 0
+	for top < len(a) && top < len(b) && a[top] == b[top] {
+		top++
+	}
+	end := 0
+	for end < len(a)-top && end < len(b)-top && a[len(a)-1-end] == b[len(b)-1-end] {
+		end++
+	}
+	put, take := b[top:len(b)-end], a[top:len(a)-end]
+	at := -1
+	better := func(i int) bool { return at < 0 || abs(i-top) < abs(at-top) }
+	if len(take) > 0 { // the lines it wrote are still together somewhere
+		for i := 0; i+len(take) <= len(n); i++ {
+			if slices.Equal(n[i:i+len(take)], take) && better(i) {
+				at = i
+			}
+		}
+	} else { // it only took lines away, so they go back beside a neighbour
+		for i, l := range n {
+			if top > 0 && l == a[top-1] && better(i+1) {
+				at = i + 1
+			}
+		}
+		for i, l := range n {
+			if at < 0 && top < len(a) && l == a[top] {
+				at = i
+			}
+		}
+		if at < 0 {
+			at = min(top, len(n))
+		}
+	}
+	if at < 0 {
+		return nil, false
+	}
+	out := slices.Concat(n[:at], put, n[at+len(take):])
+	if len(out) == 0 {
+		return nil, true
+	}
+	return []byte(strings.Join(out, "\n") + "\n"), true
+}
+
+func rows(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 }
 
 // Day reads a page.
@@ -298,6 +345,11 @@ func (j *Journal) Change(r Ref, f func(Line) *Line) (Undo, error) {
 // Toggle ticks a task, or opens it again. Something that was waiting is open from now.
 func (j *Journal) Toggle(r Ref) (Undo, error) {
 	return j.turn(r, map[rune]rune{Task: Done, Done: Task, Waiting: Task})
+}
+
+// Finish ticks a task, also one that was waiting.
+func (j *Journal) Finish(r Ref) (Undo, error) {
+	return j.turn(r, map[rune]rune{Task: Done, Waiting: Done})
 }
 
 // Wait parks a task until someone else has done their part, or takes it up again.
@@ -444,6 +496,7 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 				continue
 			}
 			hit := false
+			came := make([]bool, len(ls)) // on this page
 			for i, l := range ls {
 				if !l.Open() {
 					continue
@@ -452,6 +505,10 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 				if have[string(l.Mark)+l.Text] > 0 {
 					have[string(l.Mark)+l.Text]--
 				} else {
+					if !under(ls, came, i) {
+						l.Pre = ""
+					}
+					came[i] = true
 					come = append(come, l.Set(l.Mark, l.Text))
 				}
 				ls[i] = l.Set(Moved, l.Text)
@@ -493,6 +550,20 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 		return nil
 	})
 	return n, u, err
+}
+
+// under says a task sits below another one that came along. If not, there's nothing on the new page to indent it from.
+func under(ls []Line, came []bool, i int) bool {
+	in := len(ls[i].Pre)
+	for k := i - 1; k >= 0 && in > 0; k-- {
+		if n := len(ls[k].Pre); n < in && ls[k].Mark != Plain {
+			if came[k] {
+				return true
+			}
+			in = n
+		}
+	}
+	return false
 }
 
 // Moves counts how many days in a row a task has been moved on to reach this date, since it was last kept.

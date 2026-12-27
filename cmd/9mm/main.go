@@ -379,11 +379,10 @@ func done(j *journal.Journal, today, text string, out io.Writer) error {
 	case 0:
 		return fmt.Errorf("no open task today says %s", journal.Clean(text))
 	case 1:
-		l := open[0].Line.Set(journal.Done, open[0].Line.Text)
-		if _, err := j.Change(open[0].Ref, func(journal.Line) *journal.Line { return &l }); err != nil {
+		if _, err := j.Finish(open[0].Ref); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, l.Raw)
+		fmt.Fprintln(out, open[0].Line.Set(journal.Done, open[0].Line.Text).Raw)
 		return nil
 	}
 	list(open, out)

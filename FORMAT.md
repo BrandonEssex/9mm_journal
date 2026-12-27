@@ -60,7 +60,7 @@ save.
 In that order, stopping halfway leaves the task twice and never loses it.
 
 When a new day is first opened, every `•` on an earlier day moves to it. They go above what's already there, oldest
-first. A `~` moves the same way and is still a `~`. A task that is already open on the new day with the same words isn't written again, so doing this twice is safe.
+first. An indented task whose parent didn't move loses its indent. A `~` moves the same way and is still a `~`. A task that is already open on the new day with the same words isn't written again, so doing this twice is safe.
 
 The same goes for a task written on an older page later on: 9mm moves it as soon as it's written.
 
@@ -85,7 +85,7 @@ A line of `every.txt` is a day, a space, and what to write, the way you'd type i
 
 When a new day is first opened, 9mm adds what falls on it after the tasks that moved, unless those words are on the page
 already, and puts the date in `.every`. A task whose day went by since the last date in there comes along too, once, up to
-31 days back. An event that went by doesn't.
+31 days back, unless a page from that day on already has its words. An event that went by doesn't.
 
 ## The scrap sheet
 
