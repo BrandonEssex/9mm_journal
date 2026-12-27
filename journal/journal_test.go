@@ -329,3 +329,29 @@ func TestByteOrderMark(t *testing.T) {
 		t.Errorf("%q", s.Text(0, 0))
 	}
 }
+
+// What someone types comes back the same when they edit it, whatever it starts with.
+func TestEditable(t *testing.T) {
+	for typed, want := range map[string]string{
+		"o ring for the pump": "• o ring for the pump", "O rings": "• O rings", "x ray the weld": "• x ray the weld",
+		"* o dentist": "• o dentist", "* - 5 degrees": "• - 5 degrees", "o dentist": "○ dentist", "○ ring mom": "○ ring mom",
+		"- o ring size?": "– o ring size?", "o ringing sound": "○ ringing sound",
+	} {
+		l, ok := Typed(typed)
+		if !ok || l.Raw != want {
+			t.Errorf("%q: %q, want %q", typed, l.Raw, want)
+		}
+		if p := ParseLine(l.Raw); p.Mark != l.Mark || p.Text != l.Text {
+			t.Errorf("%q reads back as %q %q", l.Raw, p.Mark, p.Text)
+		}
+		if again, ok := Typed(l.Editable()); !ok || again.Raw != want {
+			t.Errorf("%q: edited, it becomes %q", want, again.Raw)
+		}
+	}
+	if l, _ := Copied("x done thing"); l.Raw != "x done thing" || l.Mark != Done {
+		t.Error(l)
+	}
+	if l, _ := Copied("- x marks it"); l.Raw != "– x marks it" {
+		t.Error(l)
+	}
+}

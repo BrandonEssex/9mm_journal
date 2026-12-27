@@ -4,6 +4,12 @@
 
 - **Windows:** `irm https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.ps1 | iex` in PowerShell.
 - **Done:** `9mm --done tap` ticks off a task without opening the app.
+- **Undo:** `ctrl+y` puts back what `ctrl+z` took. On the scrap sheet, undo goes one line at a time.
+- Deleting a line, or letting a task go, says so and says how to get it back.
+- A task written on an older page, or opened again there, comes to today at once.
+- Find also shows tasks you let go, on the page where they were last seen.
+- "o ring for the pump" and "x ray the weld" are tasks now, and `* ` makes any line one.
+- The gauge no longer loses rounds when there are many projects.
 
 ## v0.1.1
 

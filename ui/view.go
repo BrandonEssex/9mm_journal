@@ -100,7 +100,10 @@ func (m *Model) head(w int) string {
 	if gw > 0 && w-gw < 40 {
 		gauge, gw = "", 0
 	}
-	room := w - 2 - gw
+	room := w - 2
+	if gw > 0 {
+		room -= gw + 2 // two clear cells before the gauge
+	}
 	// Start far enough along that the open tab shows.
 	from := 0
 	size := func(a, b int) int {
@@ -108,14 +111,17 @@ func (m *Model) head(w int) string {
 		for _, t := range tabs[a : b+1] {
 			n += width(t) + 3
 		}
-		return n
+		return n - 3
 	}
 	for from < at && size(from, at) > room {
 		from++
 	}
 	s, used := " ", 0
 	for i := from; i < len(tabs); i++ {
-		t := fit(tabs[i], max(room-1, 4))
+		t := fit(tabs[i], max(room, 4))
+		if i > from {
+			t = "   " + t
+		}
 		if used+width(t) > room {
 			break
 		}
@@ -124,8 +130,7 @@ func (m *Model) head(w int) string {
 		} else {
 			s += paint(dim, t)
 		}
-		s += "   "
-		used += width(t) + 3
+		used += width(t)
 	}
 	if gw > 0 {
 		s += strings.Repeat(" ", max(w-1-used-gw-1, 0)) + gauge
@@ -431,9 +436,9 @@ func (m *Model) helpPage(w int) []string {
 	if m.tab == scrap {
 		part("Scrap sheet", "arrows", "go anywhere and type", "shift+arrows", "move the words you're on", "^t", "copy them to today", "^d", "delete them")
 	} else {
-		part("Write", "words", "a task", "- words", "a note", "o words", "an event", "+word", "put the line in a project")
+		part("Write", "words", "a task (* words, if they start with a mark)", "- words", "a note", "o words", "an event", "+word", "put the line in a project")
 		part("Pick a line with ↑ ↓", "space", "done, or not done", ">", "move it to tomorrow", "enter", "change it", "^d", "delete it")
 	}
-	part("Anywhere", "tab", "next page", "^f", "find a line", "← →", "the day, or week, before or after", "^z", "undo", "^c", "quit")
+	part("Anywhere", "tab", "next page", "^f", "find a line", "← →", "the day, or week, before or after", "^z  ^y", "undo, redo", "^c", "quit")
 	return rows
 }

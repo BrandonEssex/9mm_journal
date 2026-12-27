@@ -147,6 +147,15 @@ func (j *Journal) do(f func(*tx) error) (Undo, error) {
 	return u, nil
 }
 
+// Flip is the undo of an undo.
+func (u Undo) Flip() Undo {
+	out := make(Undo, len(u))
+	for i, c := range u {
+		out[len(u)-1-i] = Change{c.name, c.after, c.before}
+	}
+	return out
+}
+
 // Undo puts the pages back, unless one has changed since.
 func (j *Journal) Undo(u Undo) error {
 	_, err := j.do(func(t *tx) error {
@@ -289,9 +298,20 @@ func (j *Journal) MoveTo(r Ref, date string) (Undo, error) {
 
 // Roll brings every open task from the days before onto today's page. It's safe to run any number of times.
 func (j *Journal) Roll(today string) (int, error) {
+	n, _, err := j.roll(today)
+	return n, err
+}
+
+// Carry is Roll for the middle of the day, when something on an older page has just changed. It can be undone.
+func (j *Journal) Carry(today string) (Undo, error) {
+	_, u, err := j.roll(today)
+	return u, err
+}
+
+func (j *Journal) roll(today string) (int, Undo, error) {
 	days, err := j.Days()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	open := false
 	for _, d := range days {
@@ -300,17 +320,17 @@ func (j *Journal) Roll(today string) (int, error) {
 		}
 		ls, err := j.Day(d)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		for _, l := range ls {
 			open = open || l.Mark == Task
 		}
 	}
 	if !open {
-		return 0, nil
+		return 0, nil, nil
 	}
 	n := 0
-	_, err = j.do(func(t *tx) error {
+	u, err := j.do(func(t *tx) error {
 		now, err := t.lines(dayFile(today))
 		if err != nil {
 			return err
@@ -365,7 +385,7 @@ func (j *Journal) Roll(today string) (int, error) {
 		}
 		return nil
 	})
-	return n, err
+	return n, u, err
 }
 
 // Moves counts how many days in a row a task has been moved on to reach this date, since it was last kept.
@@ -442,13 +462,24 @@ type Found struct {
 
 // Lines are what's on a day: no blank lines, and no tasks that have moved on.
 func (j *Journal) Lines(date string) ([]Found, error) {
+	ls, err := j.written(date)
+	var out []Found
+	for _, f := range ls {
+		if !f.Line.Gone() {
+			out = append(out, f)
+		}
+	}
+	return out, err
+}
+
+func (j *Journal) written(date string) ([]Found, error) {
 	ls, err := j.Day(date)
 	if err != nil {
 		return nil, err
 	}
 	var out []Found
 	for i, l := range ls {
-		if !l.Gone() && (l.Mark != Plain || l.Text != "") {
+		if l.Mark != Plain || l.Text != "" {
 			out = append(out, Found{Date: date, Ref: Ref{dayFile(date), i, l.Raw}, Line: l})
 		}
 	}
@@ -456,22 +487,26 @@ func (j *Journal) Lines(date string) ([]Found, error) {
 }
 
 // gather picks lines from every page, newest day first and the scrap sheet last. A task that moved on shows once,
-// where it is now.
-func (j *Journal) gather(want func(text string) bool) ([]Found, error) {
+// where it is now. One that was let go is on no page now, so it shows, if asked for, where it was last seen.
+func (j *Journal) gather(letGo bool, want func(text string) bool) ([]Found, error) {
 	days, err := j.Days()
 	if err != nil {
 		return nil, err
 	}
 	var out []Found
+	later := map[string]bool{} // the words found on the days after
 	for i := len(days) - 1; i >= 0; i-- {
-		ls, err := j.Lines(days[i])
+		ls, err := j.written(days[i])
 		if err != nil {
 			return nil, err
 		}
 		for _, f := range ls {
-			if want(f.Line.Text) {
+			if want(f.Line.Text) && (!f.Line.Gone() || letGo && !later[strings.ToLower(f.Line.Text)]) {
 				out = append(out, f)
 			}
+		}
+		for _, f := range ls {
+			later[strings.ToLower(f.Line.Text)] = true
 		}
 	}
 	s, err := j.Scrap()
@@ -490,15 +525,15 @@ func (j *Journal) gather(want func(text string) bool) ([]Found, error) {
 
 // Project gathers a project's lines.
 func (j *Journal) Project(name string) ([]Found, error) {
-	return j.gather(func(text string) bool { return In(text, name) })
+	return j.gather(false, func(text string) bool { return In(text, name) })
 }
 
-// Find gathers the lines that have these words.
+// Find gathers the lines that have these words, with the tasks that were let go.
 func (j *Journal) Find(words string) ([]Found, error) {
 	if strings.TrimSpace(Clean(words)) == "" {
 		return nil, nil
 	}
-	return j.gather(func(text string) bool { return Has(text, words) })
+	return j.gather(true, func(text string) bool { return Has(text, words) })
 }
 
 // Has says whether a line has every one of these words, or parts of words, in any order and any case.

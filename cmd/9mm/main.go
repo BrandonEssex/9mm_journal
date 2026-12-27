@@ -185,7 +185,7 @@ flags:
 	sc := bufio.NewScanner(in)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
-		if l, ok := journal.Typed(sc.Text()); ok {
+		if l, ok := journal.Copied(sc.Text()); ok {
 			add = append(add, l)
 		}
 	}

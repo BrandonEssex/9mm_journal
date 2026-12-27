@@ -28,6 +28,8 @@ func TestCommands(t *testing.T) {
 		{"--done Buy Milk", "x buy milk\n", ""},
 		{"--done egg", "x buy milk and eggs\n", ""},
 		{"--done", "", "needs a word"},
+		{"x ray the weld", "• x ray the weld\n", ""},
+		{"--done weld", "x x ray the weld\n", ""},
 		{"--find zebra", "", "nothing says zebra"},
 		{"--find", "", "needs a word"},
 		{"--week now", "", "on its own"},

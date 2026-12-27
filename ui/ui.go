@@ -59,6 +59,7 @@ type Model struct {
 	msg  string
 	help bool
 	undo []journal.Undo
+	redo []journal.Undo
 
 	sheet    *journal.Sheet
 	sheetWas string
@@ -90,12 +91,30 @@ func (m *Model) fail(err error) bool {
 
 func (m *Model) did(u journal.Undo, err error) bool {
 	if len(u) > 0 {
+		m.redo = nil
+		if c := m.carry(); len(c) > 0 {
+			u = journal.Join(u, c)
+		}
 		m.undo = append(m.undo, u)
 		if len(m.undo) > 200 {
 			m.undo = m.undo[1:]
 		}
 	}
 	return !m.fail(err)
+}
+
+// carry brings a task that's now open on an older page to today, where it won't be missed.
+func (m *Model) carry() journal.Undo {
+	c, err := m.J.Carry(m.day)
+	if !m.fail(err) && len(c) > 0 {
+		m.msg = "That's on today's page now."
+	}
+	return c
+}
+
+// gone says a line was taken off its page, and how to get it back.
+func (m *Model) gone(how string, l journal.Line) {
+	m.msg = how + " ^z brings back “" + journal.Clean(l.Text) + "”."
 }
 
 func (m *Model) newDay() {
@@ -292,7 +311,9 @@ func (m *Model) Press(k Key) {
 	case k.Name == "shift+tab" && m.edit == nil:
 		m.turn(-1)
 	case k.Name == "ctrl+z":
-		m.back()
+		m.back(&m.undo, &m.redo, "Nothing to undo.")
+	case k.Name == "ctrl+y":
+		m.back(&m.redo, &m.undo, "Nothing to redo.")
 	case m.tab == scrap:
 		m.pressSheet(k)
 	default:
@@ -301,15 +322,20 @@ func (m *Model) Press(k Key) {
 	m.refresh()
 }
 
-func (m *Model) back() {
+// back takes the last act off one pile, turns it around and puts it on the other.
+func (m *Model) back(from, to *[]journal.Undo, none string) {
 	m.held, m.run = nil, ""
-	if len(m.undo) == 0 {
-		m.msg = "Nothing to undo."
+	if len(*from) == 0 {
+		m.msg = none
 		return
 	}
-	u := m.undo[len(m.undo)-1]
-	m.undo = m.undo[:len(m.undo)-1]
-	m.fail(m.J.Undo(u))
+	u := (*from)[len(*from)-1]
+	*from = (*from)[:len(*from)-1]
+	if m.fail(m.J.Undo(u)) {
+		return
+	}
+	*to = append(*to, u.Flip())
+	m.carry()
 }
 
 func (m *Model) picked() *item {
@@ -401,7 +427,9 @@ func (m *Model) pressList(k Key) {
 		}
 	case "ctrl+d", "delete":
 		if it != nil && it.ref.File != journal.ScrapFile {
-			m.did(m.J.Change(it.ref, func(journal.Line) *journal.Line { return nil }))
+			if m.did(m.J.Change(it.ref, func(journal.Line) *journal.Line { return nil })) {
+				m.gone("Deleted.", it.line)
+			}
 		}
 	case "ctrl+k":
 		if m.ask != nil {
@@ -409,7 +437,9 @@ func (m *Model) pressList(k Key) {
 		}
 	case "ctrl+l":
 		if m.ask != nil {
-			m.did(m.J.Change(m.ask.ref, func(journal.Line) *journal.Line { return nil }))
+			if m.did(m.J.Change(m.ask.ref, func(journal.Line) *journal.Line { return nil })) {
+				m.gone("Let go.", m.ask.line)
+			}
 		}
 	case "":
 		switch {
@@ -452,7 +482,7 @@ func (m *Model) typing(k Key) {
 		tail := string(m.input[m.cur:])
 		var add []journal.Line
 		for _, s := range lines[:len(lines)-1] {
-			if l, ok := journal.Typed(s); ok {
+			if l, ok := journal.Copied(s); ok {
 				add = append(add, m.mine(l))
 			}
 		}
@@ -530,6 +560,9 @@ func (m *Model) commit() {
 		})) {
 			return // what was typed stays in the box
 		}
+		if !ok {
+			m.gone("Deleted.", m.edit.line)
+		}
 		if m.sel >= 0 {
 			m.items[m.sel].ref.Raw = ""
 		}
@@ -588,8 +621,7 @@ func (m *Model) pressSheet(k Key) {
 	case "end", "ctrl+e":
 		m.cx = m.sheet.End(m.cy)
 	case "enter":
-		m.cx, m.cy = m.left, m.cy+1
-		kind = m.run
+		m.cx, m.cy = m.left, m.cy+1 // and the next line is undone on its own
 	case "backspace":
 		if m.cx > 0 {
 			m.sheet.Rub(m.cx, m.cy)
@@ -622,8 +654,11 @@ func (m *Model) pressSheet(k Key) {
 		m.held = to
 	case "ctrl+d":
 		if p := m.sheet.PieceAt(m.cx, m.cy); p != nil {
+			line := journal.Line{Text: m.sheet.Text(m.cx, m.cy)}
 			m.sheet.Remove(p)
-			save("")
+			if save(""); m.msg == "" {
+				m.gone("Deleted.", line)
+			}
 		}
 	case "ctrl+t":
 		if l, ok := journal.Typed(m.sheet.Text(m.cx, m.cy)); ok {

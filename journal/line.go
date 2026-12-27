@@ -77,14 +77,21 @@ func (l Line) Set(mark rune, text string) Line {
 // Gone says the line has left this page for another day.
 func (l Line) Gone() bool { return l.Mark == Moved || l.Mark == Scheduled }
 
-// Typed reads what someone typed: "- words" is a note, "o words" an event, anything else a task.
+// A line about an o ring isn't an event.
+var oRing = regexp.MustCompile(`(?i)^o rings?\b`)
+
+// Typed reads what someone typed: "- words" is a note, "o words" an event, anything else a task. "* words" is a task
+// whatever the words are.
 func Typed(s string) (Line, bool) {
 	s = strings.TrimSpace(Clean(s))
 	mark := Task
+	if oRing.MatchString(s) {
+		return NewLine(Task, s), true
+	}
 	for _, p := range []struct {
 		start string
 		mark  rune
-	}{{"- ", Note}, {"– ", Note}, {"o ", Event}, {"○ ", Event}, {"* ", Task}, {"• ", Task}, {"x ", Done}} {
+	}{{"- ", Note}, {"– ", Note}, {"o ", Event}, {"○ ", Event}, {"* ", Task}, {"• ", Task}} {
 		if rest, ok := strings.CutPrefix(s, p.start); ok {
 			mark, s = p.mark, strings.TrimSpace(rest)
 			break
@@ -96,15 +103,28 @@ func Typed(s string) (Line, bool) {
 	return NewLine(mark, s), true
 }
 
+// Copied reads a line from a list that came from somewhere else, where "x words" is a task that's done.
+func Copied(s string) (Line, bool) {
+	l, ok := Typed(s)
+	if rest, x := strings.CutPrefix(l.Text, "x "); ok && x && l.Mark == Task {
+		l = NewLine(Done, rest)
+	}
+	return l, ok
+}
+
 // Editable is the line as someone would type it, the opposite of Typed.
 func (l Line) Editable() string {
+	mark, plain, sure := Task, "", "* "
 	switch l.Mark {
 	case Note:
-		return "- " + l.Text
+		mark, plain, sure = Note, "- ", "– "
 	case Event:
-		return "o " + l.Text
+		mark, plain, sure = Event, "o ", "○ "
 	}
-	return l.Text
+	if t, ok := Typed(plain + l.Text); ok && t.Mark == mark && t.Text == l.Text {
+		return plain + l.Text
+	}
+	return sure + l.Text
 }
 
 // Clean takes out control characters, so nothing in a page can steer the terminal.

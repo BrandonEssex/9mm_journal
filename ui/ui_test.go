@@ -122,7 +122,7 @@ func TestFind(t *testing.T) {
 		t.Fatal(m.tab, m.date, m.picked())
 	}
 	press(m, " ")
-	check(t, f, "2026-11-30.txt", "> fix the Tap\n• new tap washer +kitchen\n")
+	check(t, f, "2026-11-30.txt", "> fix the Tap\n> new tap washer +kitchen\n") // open again, so it goes to today
 	press(m, "<ctrl+z><ctrl+f>wrench<enter>")
 	if m.tab != scrap || m.cx != 2 || m.cy != 1 {
 		t.Fatal(m.tab, m.cx, m.cy)
@@ -217,8 +217,75 @@ func TestScrap(t *testing.T) {
 	if !strings.Contains(string(f.Files[day]), "tile +kitchen") && !strings.Contains(string(f.Files[day]), "kitchen") {
 		t.Errorf("%q", f.Files[day])
 	}
-	press(m, "<ctrl+z><ctrl+z>")
+	press(m, "<ctrl+z><ctrl+z>") // a line at a time
+	check(t, f, "scrap.txt", "  kitchen\n")
+	press(m, "<ctrl+z>")
 	check(t, f, "scrap.txt", "")
+	press(m, "<ctrl+y><ctrl+y>")
+	check(t, f, "scrap.txt", "  kitchen\n  tile +kitchen\n")
+	press(m, "<ctrl+z><down>x<ctrl+y>") // something new clears what could be redone
+	check(t, f, "scrap.txt", "  kitchen\n\n    x\n")
+}
+
+// A task written or opened again on an older page comes to today at once.
+func TestOlderPage(t *testing.T) {
+	m, f, _ := start("2027-01-04.txt", "x tap +kitchen\n", day, "• a\n")
+	press(m, "<left>late<enter>- note<enter>")
+	check(t, f, "2027-01-04.txt", "x tap +kitchen\n> late\n– note\n")
+	check(t, f, day, "• late\n• a\n")
+	press(m, "<ctrl+z><ctrl+z>")
+	check(t, f, "2027-01-04.txt", "x tap +kitchen\n")
+	check(t, f, day, "• a\n")
+	press(m, "<ctrl+y>")
+	check(t, f, day, "• late\n• a\n")
+	press(m, "<ctrl+z><tab><tab><tab><up> ") // the kitchen page
+	check(t, f, "2027-01-04.txt", "> tap +kitchen\n")
+	check(t, f, day, "• tap +kitchen\n• a\n")
+	if !strings.Contains(bare(m.View()), "on today's page now") {
+		t.Error(m.msg)
+	}
+}
+
+func TestSayWhatWent(t *testing.T) {
+	m, f, c := start(day, "• books\n")
+	press(m, "<up><ctrl+d>")
+	if v := bare(m.View()); !strings.Contains(v, "Deleted. ^z brings back “books”.") {
+		t.Error(v)
+	}
+	press(m, "<ctrl+z>")
+	for i := 0; i < 3; i++ {
+		c.t = c.t.AddDate(0, 0, 1)
+		m.Tick()
+	}
+	press(m, "<ctrl+l>")
+	if v := bare(m.View()); !strings.Contains(v, "Let go. ^z brings back “books”.") {
+		t.Error(v)
+	}
+	check(t, f, "2027-01-08.txt", "")
+	press(m, "<ctrl+f>book") // it's still where it was last seen
+	if it := m.picked(); it == nil || it.ref.File != "2027-01-07.txt" || len(m.items) != 2 {
+		t.Error(m.items)
+	}
+}
+
+// The gauge is all there however many tabs there are.
+func TestGauge(t *testing.T) {
+	for n := 1; n < 16; n++ {
+		page := ""
+		for i := 0; i < n; i++ {
+			page += "• a +" + strings.Repeat(string(rune('a'+i)), 1+i%7) + "\n"
+		}
+		m, _, _ := start(day, page)
+		for m.W = 56; m.W < 120; m.W++ {
+			for range m.tabs() {
+				top := strings.Split(bare(m.View()), "\n")[0]
+				if m.tab == today && !strings.HasSuffix(top, "  "+strings.Repeat("▮", n)) || !strings.Contains(top, m.tab) {
+					t.Fatalf("%d tasks, %d wide: %q", n, m.W, top)
+				}
+				press(m, "<tab>")
+			}
+		}
+	}
 }
 
 func TestPaste(t *testing.T) {
@@ -232,7 +299,7 @@ func TestPaste(t *testing.T) {
 
 // Any keys, any size: it never falls over, never draws outside the window, and undoing everything leaves the start.
 func TestAnyKeys(t *testing.T) {
-	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+f ctrl+f ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+z shift+up shift+down shift+left shift+right")
+	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+f ctrl+f ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+y ctrl+z shift+up shift+down shift+left shift+right")
 	text := []string{" ", " ", ">", "?", "- ", "o ", "a", "b", "+den", "漢", "é", "\x1b[2J", "one\ntwo", "a longer line that has to wrap somewhere +kitchen"}
 	for seed := int64(0); seed < 40; seed++ {
 		r := rand.New(rand.NewSource(seed))

@@ -57,6 +57,8 @@ In that order, stopping halfway leaves the task twice and never loses it.
 When a new day is first opened, every `•` on an earlier day moves to it. They go above what's already there, oldest
 first. A task that is already open on the new day with the same words isn't written again, so doing this twice is safe.
 
+The same goes for a task written on an older page later on: 9mm moves it as soon as it's written.
+
 The words are what tie a task to its earlier days. How often it has moved is the number of pages in a row, going back
 from the day it's on, that have the same words marked `>` or `<`. Days with no page are skipped.
 
