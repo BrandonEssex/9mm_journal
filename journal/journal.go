@@ -12,6 +12,7 @@ import (
 const (
 	ScrapFile = "scrap.txt"
 	keptFile  = ".kept"
+	letGoFile = ".letgo"
 	dayForm   = "2006-01-02"
 	// AskAfter is how many moves a task gets before 9mm asks about it.
 	AskAfter = 3
@@ -20,7 +21,11 @@ const (
 // ErrChanged means the page changed underneath, so nothing was written.
 var ErrChanged = errors.New("that line changed somewhere else")
 
-type Journal struct{ Store Store }
+type Journal struct {
+	Store Store
+	// Skipped is a page that couldn't be read when the pages were last gone through, and why. The rest still works.
+	Skipped error
+}
 
 // Ref points at one line. Raw is what it said when it was read, so a line that moved is found again and one that
 // changed is left alone.
@@ -184,6 +189,15 @@ func (j *Journal) Day(date string) ([]Line, error) {
 	return parse(b), err
 }
 
+// old reads a page while going through all of them. One that can't be read is left out, and said.
+func (j *Journal) old(date string) []Line {
+	ls, err := j.Day(date)
+	if err != nil {
+		j.Skipped = err
+	}
+	return ls
+}
+
 // Days are the dates that have a page, oldest first.
 func (j *Journal) Days() ([]string, error) {
 	names, err := j.Store.List()
@@ -318,11 +332,7 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 		if d >= today {
 			break
 		}
-		ls, err := j.Day(d)
-		if err != nil {
-			return 0, nil, err
-		}
-		for _, l := range ls {
+		for _, l := range j.old(d) {
 			open = open || l.Mark == Task
 		}
 	}
@@ -355,7 +365,8 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 			}
 			ls, err := t.lines(dayFile(d))
 			if err != nil {
-				return err
+				j.Skipped = err
+				continue
 			}
 			hit := false
 			for i, l := range ls {
@@ -366,7 +377,7 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 				if have[l.Text] > 0 {
 					have[l.Text]--
 				} else {
-					come = append(come, NewLine(Task, l.Text))
+					come = append(come, l.Set(Task, l.Text))
 				}
 				ls[i] = l.Set(Moved, l.Text)
 				n++
@@ -394,16 +405,7 @@ func (j *Journal) Moves(date, text string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	kept := ""
-	b, err := j.Store.Read(keptFile)
-	if err != nil {
-		return 0, err
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		if d, t, ok := strings.Cut(l, " "); ok && t == text && d > kept {
-			kept = d
-		}
-	}
+	kept := j.jotted(keptFile)[text]
 	n := 0
 	for i := len(days) - 1; i >= 0; i-- {
 		if days[i] >= date {
@@ -412,12 +414,8 @@ func (j *Journal) Moves(date, text string) (int, error) {
 		if days[i] < kept {
 			break
 		}
-		ls, err := j.Day(days[i])
-		if err != nil {
-			return 0, err
-		}
 		hit := false
-		for _, l := range ls {
+		for _, l := range j.old(days[i]) {
 			hit = hit || l.Gone() && l.Text == text
 		}
 		if !hit {
@@ -430,13 +428,7 @@ func (j *Journal) Moves(date, text string) (int, error) {
 
 // Keep answers "keep it": the count starts again from this date.
 func (j *Journal) Keep(date, text string) (Undo, error) {
-	return j.do(func(t *tx) error {
-		b, err := t.read(keptFile)
-		if err != nil {
-			return err
-		}
-		return t.put(keptFile, append(append([]byte{}, b...), []byte(date+" "+text+"\n")...))
-	})
+	return j.do(func(t *tx) error { return t.jot(keptFile, date, text) })
 }
 
 // Week is the seven days around a date, Monday first.
@@ -452,6 +444,64 @@ func Week(date string) []string {
 	return out
 }
 
+// LetGo takes a line off its page. If it's a task that came from an earlier page, its words go in .letgo, so it can
+// still be found there.
+func (j *Journal) LetGo(r Ref) (Undo, error) {
+	days, err := j.Days()
+	if err != nil {
+		return nil, err
+	}
+	return j.do(func(t *tx) error {
+		ls, err := t.lines(r.File)
+		if err != nil {
+			return err
+		}
+		i, err := find(ls, r)
+		if err != nil {
+			return err
+		}
+		l := ls[i]
+		if err := t.putLines(r.File, append(ls[:i:i], ls[i+1:]...)); err != nil || l.Mark != Task {
+			return err
+		}
+		for _, d := range days {
+			if dayFile(d) >= r.File {
+				break
+			}
+			for _, x := range j.old(d) {
+				if x.Gone() && x.Text == l.Text {
+					return t.jot(letGoFile, strings.TrimSuffix(r.File, ".txt"), l.Text)
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// jot adds a date and some words to one of the small files 9mm keeps for itself.
+func (t *tx) jot(file, date, text string) error {
+	b, err := t.read(file)
+	if err != nil {
+		return err
+	}
+	return t.put(file, append(append([]byte{}, b...), []byte(date+" "+text+"\n")...))
+}
+
+// jotted reads one of those files: the last date for each of the words.
+func (j *Journal) jotted(file string) map[string]string {
+	out := map[string]string{}
+	b, err := j.Store.Read(file)
+	if err != nil {
+		j.Skipped = err
+	}
+	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
+		if d, text, ok := strings.Cut(l, " "); ok && d > out[text] {
+			out[text] = d
+		}
+	}
+	return out
+}
+
 // Found is one line gathered from the pages.
 type Found struct {
 	Date string // empty for the scrap sheet
@@ -461,29 +511,24 @@ type Found struct {
 }
 
 // Lines are what's on a day: no blank lines, and no tasks that have moved on.
-func (j *Journal) Lines(date string) ([]Found, error) {
-	ls, err := j.written(date)
+func (j *Journal) Lines(date string) []Found {
 	var out []Found
-	for _, f := range ls {
+	for _, f := range j.written(date) {
 		if !f.Line.Gone() {
 			out = append(out, f)
 		}
 	}
-	return out, err
+	return out
 }
 
-func (j *Journal) written(date string) ([]Found, error) {
-	ls, err := j.Day(date)
-	if err != nil {
-		return nil, err
-	}
+func (j *Journal) written(date string) []Found {
 	var out []Found
-	for i, l := range ls {
+	for i, l := range j.old(date) {
 		if l.Mark != Plain || l.Text != "" {
 			out = append(out, Found{Date: date, Ref: Ref{dayFile(date), i, l.Raw}, Line: l})
 		}
 	}
-	return out, nil
+	return out
 }
 
 // gather picks lines from every page, newest day first and the scrap sheet last. A task that moved on shows once,
@@ -495,13 +540,14 @@ func (j *Journal) gather(letGo bool, want func(text string) bool) ([]Found, erro
 	}
 	var out []Found
 	later := map[string]bool{} // the words found on the days after
+	var dropped map[string]string
+	if letGo {
+		dropped = j.jotted(letGoFile)
+	}
 	for i := len(days) - 1; i >= 0; i-- {
-		ls, err := j.written(days[i])
-		if err != nil {
-			return nil, err
-		}
+		ls := j.written(days[i])
 		for _, f := range ls {
-			if want(f.Line.Text) && (!f.Line.Gone() || letGo && !later[strings.ToLower(f.Line.Text)]) {
+			if want(f.Line.Text) && (!f.Line.Gone() || dropped[f.Line.Text] != "" && !later[strings.ToLower(f.Line.Text)]) {
 				out = append(out, f)
 			}
 		}
@@ -564,11 +610,7 @@ func (j *Journal) ProjectNames() ([]string, error) {
 		}
 	}
 	for i := len(days) - 1; i >= 0; i-- {
-		ls, err := j.Day(days[i])
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range ls {
+		for _, l := range j.old(days[i]) {
 			if !l.Gone() {
 				add(l.Text)
 			}
@@ -600,11 +642,28 @@ func (j *Journal) SaveScrap(was string, s *Sheet) (Undo, error) {
 		if string(b) != was {
 			return ErrChanged
 		}
-		if out := s.String(); out == "" {
-			return t.put(ScrapFile, nil)
-		} else {
-			return t.put(ScrapFile, []byte(out))
+		return t.put(ScrapFile, s.bytes())
+	})
+}
+
+// Lift puts lines on a day and saves the sheet they were taken off, as one act.
+func (j *Journal) Lift(date string, add []Line, was string, s *Sheet) (Undo, error) {
+	return j.do(func(t *tx) error {
+		b, err := t.read(ScrapFile)
+		if err != nil {
+			return err
 		}
+		if string(b) != was {
+			return ErrChanged
+		}
+		ls, err := t.lines(dayFile(date))
+		if err != nil {
+			return err
+		}
+		if err := t.putLines(dayFile(date), append(ls, add...)); err != nil {
+			return err
+		}
+		return t.put(ScrapFile, s.bytes())
 	})
 }
 

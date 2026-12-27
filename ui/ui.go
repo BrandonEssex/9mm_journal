@@ -4,6 +4,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -35,6 +36,14 @@ type item struct {
 
 type place struct{ tab, date string }
 
+// spot is a line that was just changed: where it was, and the page it may have gone to.
+type spot struct {
+	file  string
+	index int
+	to    string // a page
+	text  string
+}
+
 type Model struct {
 	J    *journal.Journal
 	Now  func() time.Time
@@ -51,6 +60,8 @@ type Model struct {
 	top      int
 	ask      *item // a task that has moved too often
 	asked    int   // how many times
+
+	follow *spot // where the picked line went
 
 	input []rune
 	cur   int
@@ -87,6 +98,13 @@ func (m *Model) fail(err error) bool {
 		m.msg = "Not saved: " + journal.Clean(err.Error())
 	}
 	return true
+}
+
+func (m *Model) unread(err error) bool {
+	if err != nil {
+		m.msg = "Can't read this page: " + journal.Clean(err.Error())
+	}
+	return err != nil
 }
 
 func (m *Model) did(u journal.Undo, err error) bool {
@@ -139,16 +157,16 @@ func (m *Model) Tick() {
 }
 
 func (m *Model) refresh() {
+	m.J.Skipped = nil
 	var picked *item
 	if m.sel >= 0 && m.sel < len(m.items) {
 		picked = &m.items[m.sel]
 	}
 	if m.tab != find { // it reads every page already
 		ps, err := m.J.ProjectNames()
-		if m.fail(err) {
-			return
+		if !m.unread(err) {
+			m.projects = ps
 		}
-		m.projects = ps
 	}
 	if p, ok := strings.CutPrefix(m.tab, "+"); ok && !has(m.projects, p) {
 		m.tab, m.sel, picked = today, -1, nil
@@ -157,7 +175,7 @@ func (m *Model) refresh() {
 	switch m.tab {
 	case today:
 		ls, err := m.J.Day(m.date)
-		m.fail(err)
+		m.unread(err)
 		for i, l := range ls {
 			if l.Mark == journal.Plain && l.Text == "" {
 				continue
@@ -172,16 +190,14 @@ func (m *Model) refresh() {
 		}
 	case scrap:
 		b, err := m.J.Store.Read(journal.ScrapFile)
-		m.fail(err)
+		m.unread(err)
 		if m.sheet == nil || string(b) != m.sheetWas {
 			m.sheet, m.sheetWas, m.held, m.run = journal.ParseSheet(string(b)), string(b), nil, ""
 		}
 	case week:
 		for _, d := range journal.Week(m.date) {
 			m.items = append(m.items, item{head: m.dayName(d), now: d == m.day})
-			ls, err := m.J.Lines(d)
-			m.fail(err)
-			for _, f := range ls {
+			for _, f := range m.J.Lines(d) {
 				m.items = append(m.items, item{ref: f.Ref, line: f.Line})
 			}
 		}
@@ -189,6 +205,9 @@ func (m *Model) refresh() {
 		m.gathered(m.J.Find(string(m.input)))
 	default:
 		m.gathered(m.J.Project(m.tab[1:]))
+	}
+	if m.follow != nil {
+		m.sel, picked, m.follow = m.find(*m.follow), nil, nil
 	}
 	// Keep the same line picked, wherever it is now.
 	if m.sel >= len(m.items) {
@@ -212,9 +231,24 @@ func (m *Model) refresh() {
 	}
 }
 
+// find is where a line that was changed is on the screen now, or -1.
+func (m *Model) find(s spot) int {
+	at := -1
+	for i, it := range m.items {
+		switch {
+		case it.head != "":
+		case it.ref.File == s.file && it.ref.Index == s.index:
+			return i
+		case it.ref.File == s.to+".txt" && it.line.Text == s.text:
+			at = i
+		}
+	}
+	return at
+}
+
 // gathered lists lines under the day they're on.
 func (m *Model) gathered(found []journal.Found, err error) {
-	m.fail(err)
+	m.unread(err)
 	last := "-"
 	for _, f := range found {
 		if f.Date != last {
@@ -427,7 +461,7 @@ func (m *Model) pressList(k Key) {
 		}
 	case "ctrl+d", "delete":
 		if it != nil && it.ref.File != journal.ScrapFile {
-			if m.did(m.J.Change(it.ref, func(journal.Line) *journal.Line { return nil })) {
+			if m.did(m.J.LetGo(it.ref)) {
 				m.gone("Deleted.", it.line)
 			}
 		}
@@ -437,7 +471,7 @@ func (m *Model) pressList(k Key) {
 		}
 	case "ctrl+l":
 		if m.ask != nil {
-			if m.did(m.J.Change(m.ask.ref, func(journal.Line) *journal.Line { return nil })) {
+			if m.did(m.J.LetGo(m.ask.ref)) {
 				m.gone("Let go.", m.ask.line)
 			}
 		}
@@ -448,19 +482,24 @@ func (m *Model) pressList(k Key) {
 		case k.Text == " ":
 			if it != nil && (it.line.Mark == journal.Task || it.line.Mark == journal.Done) {
 				m.did(m.J.Toggle(it.ref))
-				m.items[m.sel].ref.Raw = "" // the line reads differently now; stay on its place
+				m.follow = it.spot(m.day, it.line.Text)
 			}
 		case k.Text == "?":
 			m.help = true
 		case k.Text == ">" && it != nil:
 			if it.line.Mark == journal.Task {
-				m.did(m.J.MoveTo(it.ref, journal.AddDays(strings.TrimSuffix(it.ref.File, ".txt"), 1)))
-				m.items[m.sel].ref.Raw = ""
+				to := journal.AddDays(strings.TrimSuffix(it.ref.File, ".txt"), 1)
+				m.did(m.J.MoveTo(it.ref, to))
+				m.follow = it.spot(to, it.line.Text)
 			}
 		default:
 			m.typing(k)
 		}
 	}
+}
+
+func (it item) spot(to, text string) *spot {
+	return &spot{it.ref.File, it.ref.Index, to, text}
 }
 
 func (m *Model) put(s string) {
@@ -546,11 +585,15 @@ func (m *Model) mine(l journal.Line) journal.Line {
 func (m *Model) commit() {
 	l, ok := journal.Typed(string(m.input))
 	switch {
+	case m.edit != nil && string(m.input) == m.edit.line.Editable():
+		// nothing was changed, so the page isn't either
+	case m.edit != nil && !ok:
+		if !m.did(m.J.LetGo(m.edit.ref)) {
+			return
+		}
+		m.gone("Deleted.", m.edit.line)
 	case m.edit != nil:
 		if !m.did(m.J.Change(m.edit.ref, func(old journal.Line) *journal.Line {
-			if !ok {
-				return nil // emptied
-			}
 			mark := l.Mark
 			if mark == journal.Task && (old.Mark == journal.Done || old.Mark == journal.Plain) {
 				mark = old.Mark
@@ -560,12 +603,7 @@ func (m *Model) commit() {
 		})) {
 			return // what was typed stays in the box
 		}
-		if !ok {
-			m.gone("Deleted.", m.edit.line)
-		}
-		if m.sel >= 0 {
-			m.items[m.sel].ref.Raw = ""
-		}
+		m.follow = m.edit.spot(m.day, l.Text)
 	case ok:
 		if !m.did(m.J.Add(m.target(), m.mine(l))) {
 			return
@@ -576,6 +614,14 @@ func (m *Model) commit() {
 		}
 	}
 	m.input, m.cur, m.edit = nil, 0, nil
+}
+
+// on is the scrap under the cursor, or the one it has just typed the end of.
+func (m *Model) on() journal.Piece {
+	if p := m.sheet.PieceAt(m.cx, m.cy); p != nil {
+		return p
+	}
+	return m.sheet.PieceAt(m.cx-1, m.cy)
 }
 
 // pressSheet works on the scrap sheet.
@@ -637,7 +683,7 @@ func (m *Model) pressSheet(k Key) {
 		d := map[string][2]int{"shift+up": {0, -1}, "shift+down": {0, 1}, "shift+left": {-1, 0}, "shift+right": {1, 0}}[k.Name]
 		p := was
 		if p == nil {
-			p = m.sheet.PieceAt(m.cx, m.cy)
+			p = m.on()
 		}
 		if p == nil {
 			m.msg = "Put the cursor on some words to move them."
@@ -653,18 +699,33 @@ func (m *Model) pressSheet(k Key) {
 		}
 		m.held = to
 	case "ctrl+d":
-		if p := m.sheet.PieceAt(m.cx, m.cy); p != nil {
-			line := journal.Line{Text: m.sheet.Text(m.cx, m.cy)}
+		if p := m.on(); p != nil {
+			line := journal.Line{Text: strings.Join(m.sheet.Lines(p), " ")}
 			m.sheet.Remove(p)
 			if save(""); m.msg == "" {
 				m.gone("Deleted.", line)
 			}
 		}
 	case "ctrl+t":
-		if l, ok := journal.Typed(m.sheet.Text(m.cx, m.cy)); ok {
-			if m.did(m.J.Add(m.day, l)) {
-				m.msg = "On today's page: " + l.Text
+		p := m.on()
+		if p == nil {
+			m.msg = "Put the cursor on some words to send them to today."
+			return
+		}
+		var add []journal.Line
+		for _, s := range m.sheet.Lines(p) {
+			if l, ok := journal.Typed(s); ok {
+				add = append(add, l)
 			}
+		}
+		m.sheet.Remove(p)
+		if !m.did(m.J.Lift(m.day, add, m.sheetWas, m.sheet)) {
+			m.sheet = nil
+			return
+		}
+		m.msg = "On today's page now. ^z puts it back."
+		if len(add) > 1 {
+			m.msg = fmt.Sprintf("%d lines are on today's page now. ^z puts them back.", len(add))
 		}
 	case "esc":
 	case "":

@@ -1,6 +1,9 @@
 package journal
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // Sheet is the scrap sheet: characters on a grid. Nothing on it moves unless it's moved, so the file is the picture.
 //
@@ -18,7 +21,7 @@ func ParseSheet(s string) *Sheet {
 	}
 	for _, l := range strings.Split(strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n"), "\n") {
 		var row []rune
-		for _, r := range l {
+		for _, r := range decode(l) {
 			if r == '\t' {
 				row = append(row, ' ')
 				for len(row)%4 != 0 {
@@ -44,6 +47,14 @@ func (s *Sheet) String() string {
 		return ""
 	}
 	return out + "\n"
+}
+
+// bytes is the sheet as its file has it; an empty one has no file.
+func (s *Sheet) bytes() []byte {
+	if out := s.String(); out != "" {
+		return []byte(out)
+	}
+	return nil
 }
 
 // At is the character at a spot, a space where nothing is written.
@@ -104,15 +115,14 @@ func (s *Sheet) chunkAt(x, y int) (chunk, bool) {
 	return chunk{}, false
 }
 
-// Type writes one character. On empty paper it fills the spot; inside words it makes room.
+// Type writes one character. On empty paper it fills the spot; inside words, or between two, it makes room.
 func (s *Sheet) Type(x, y int, r rune) {
-	if s.At(x, y) == ' ' && r != ' ' {
-		s.set(x, y, r)
-		return
-	}
 	c, ok := s.chunkAt(x, y)
 	if !ok {
-		return // a space on empty paper
+		if r != ' ' {
+			s.set(x, y, r)
+		}
+		return
 	}
 	row := s.Rows[y]
 	rest := append([]rune{}, row[c.to:]...)
@@ -191,7 +201,25 @@ func (p Piece) Covers(x, y int) bool {
 	return false
 }
 
-// Text is the line of the scrap at a spot, for sending to a day.
+// Lines are a scrap's words, a row at a time from the top.
+func (s *Sheet) Lines(p Piece) []string {
+	var ys []int
+	for y := range p {
+		ys = append(ys, y)
+	}
+	sort.Ints(ys)
+	var out []string
+	for _, y := range ys {
+		cs := append([]chunk{}, p[y]...)
+		sort.Slice(cs, func(a, b int) bool { return cs[a].from < cs[b].from })
+		for _, c := range cs {
+			out = append(out, string(s.Rows[y][c.from:c.to]))
+		}
+	}
+	return out
+}
+
+// Text is the words at a spot.
 func (s *Sheet) Text(x, y int) string {
 	c, ok := s.chunkAt(x, y)
 	if !ok {

@@ -290,13 +290,15 @@ func (m *Model) foot(w int) []string {
 	switch {
 	case m.msg != "":
 		note = " " + paint(yellow, fit(m.msg, w-2))
+	case m.J.Skipped != nil && !m.Asking():
+		note = " " + paint(yellow, fit("Left a page out: "+journal.Clean(m.J.Skipped.Error()), w-2))
 	case m.Asking():
 		tail := fmt.Sprintf(" has moved %d times.  ^k keep  ^l let go", m.asked)
 		if w < 64 {
 			note = fmt.Sprintf(" ^k keep or ^l let go, %d moves: %s", m.asked, journal.Clean(m.ask.line.Text))
 			note = paint(yellow, fit(note, w-1))
 		} else {
-			note = " " + paint(yellow, fit("“"+m.ask.line.Text+"”", w-2-width(tail))+tail)
+			note = " " + paint(yellow, fit("“"+journal.Clean(m.ask.line.Text)+"”", w-2-width(tail))+tail)
 		}
 	}
 	if m.tab == scrap {
@@ -370,10 +372,16 @@ func (m *Model) sheetView(w, h int) []string {
 	}
 	w -= 2
 	m.ox = max(min(m.ox, m.cx), m.cx-w+1)
+	// Some characters are two cells wide, so count cells back from the cursor.
+	for x, used := m.cx, 0; x >= m.ox; x-- {
+		if used += max(runewidth.RuneWidth(m.sheet.At(x, m.cy)), 1); used > w {
+			m.ox = x + 1
+		}
+	}
 	m.oy = max(min(m.oy, m.cy), m.cy-h+1)
 	p := m.held
 	if p == nil {
-		p = m.sheet.PieceAt(m.cx, m.cy)
+		p = m.on()
 	}
 	blank := m.sheet.String() == ""
 	var out []string

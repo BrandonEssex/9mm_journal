@@ -43,7 +43,7 @@ func wrap(s string, w int) []string {
 			if line != "" {
 				gap = " "
 			}
-			if width(line+gap+word) <= w {
+			if len(line)+len(gap)+len(word) <= w || len(word) < 8*w && width(line+gap+word) <= w {
 				line += gap + word
 				break
 			}
@@ -52,12 +52,20 @@ func wrap(s string, w int) []string {
 				line = ""
 				continue
 			}
-			head := runewidth.Truncate(word, w, "")
+			head, used := "", 0
+			for i, r := range word {
+				if used += runewidth.RuneWidth(r); used > w && i > 0 {
+					head = word[:i]
+					break
+				}
+			}
 			if head == "" {
-				head = string([]rune(word)[:1])
+				head = word
 			}
 			out = append(out, head)
-			word = word[len(head):]
+			if word = word[len(head):]; word == "" {
+				break
+			}
 		}
 	}
 	return append(out, line)

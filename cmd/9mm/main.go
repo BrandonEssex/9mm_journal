@@ -49,13 +49,21 @@ func main() {
 
 func folder() (string, error) {
 	if d := os.Getenv("JOURNAL_9MM"); d != "" {
-		return d, nil
+		return home(d), nil
 	}
-	home, err := os.UserHomeDir()
+	h, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "9mm_journal"), nil
+	return filepath.Join(h, "9mm_journal"), nil
+}
+
+// home reads a ~ in front, which the shell leaves alone in --dir=~/notes and in quotes.
+func home(path string) string {
+	if h, err := os.UserHomeDir(); err == nil && (path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, "~"+string(filepath.Separator))) {
+		return filepath.Join(h, path[1:])
+	}
+	return path
 }
 
 func tty(f any) bool {
@@ -73,7 +81,7 @@ flags:
 	for len(args) > 0 {
 		a := args[0]
 		if v, ok := strings.CutPrefix(a, "--dir="); ok {
-			dir, args = v, args[1:]
+			dir, args = home(v), args[1:]
 			continue
 		}
 		switch a {
@@ -81,7 +89,7 @@ flags:
 			if len(args) < 2 {
 				return fmt.Errorf("--dir needs a folder")
 			}
-			dir, args = args[1], args[2:]
+			dir, args = home(args[1]), args[2:]
 			continue
 		case "--help", "-h":
 			fmt.Fprintf(out, usage, dir)
@@ -107,6 +115,11 @@ flags:
 	ui.Plain = os.Getenv("NO_COLOR") != "" || !tty(out)
 
 	j := &journal.Journal{Store: journal.NewDir(dir)}
+	defer func() {
+		if j.Skipped != nil {
+			fmt.Fprintln(os.Stderr, "9mm: left a page out:", j.Skipped)
+		}
+	}()
 	today := journal.Date(time.Now())
 	text := strings.Join(args, " ")
 	if (show == "--find" || show == "--done") && strings.TrimSpace(text) == "" {
@@ -134,11 +147,7 @@ flags:
 	case show == "--week":
 		var all []journal.Found
 		for _, d := range journal.Week(today) {
-			ls, err := j.Lines(d)
-			if err != nil {
-				return err
-			}
-			all = append(all, ls...)
+			all = append(all, j.Lines(d)...)
 		}
 		list(all, out)
 		return nil
@@ -218,10 +227,7 @@ func project(j *journal.Journal, name string, out io.Writer) error {
 
 // done ticks off the one open task on today's page that has these words. When more than one does, it ticks none.
 func done(j *journal.Journal, today, text string, out io.Writer) error {
-	ls, err := j.Lines(today)
-	if err != nil {
-		return err
-	}
+	ls := j.Lines(today)
 	var open, same []journal.Found
 	for _, f := range ls {
 		if f.Line.Mark != journal.Task || !journal.Has(f.Line.Text, text) {

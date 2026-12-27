@@ -297,6 +297,71 @@ func TestPaste(t *testing.T) {
 	}
 }
 
+// The bar stays on the line that was changed, so pressing twice does two things to one line.
+func TestFollow(t *testing.T) {
+	m, f, _ := start("2027-01-04.txt", "x one\nx two\n")
+	press(m, "<tab><tab><up><up>  ")
+	check(t, f, "2027-01-04.txt", "> one\nx two\n")
+	check(t, f, day, "x one\n")
+	m, f, _ = start(day, "• a +k\n• b\n")
+	press(m, "<tab><tab><up><up>")
+	m.Press(Key{Text: ">"})
+	m.Press(Key{Text: ">"})
+	check(t, f, day, "> a +k\n• b\n")
+	check(t, f, "2027-01-07.txt", "• a +k\n")
+	if it := m.picked(); it == nil || it.line.Text != "a +k" {
+		t.Error(it)
+	}
+}
+
+// Looking at a line isn't changing it.
+func TestEditNothing(t *testing.T) {
+	page := "- a note\n* task\n• -\n• * star\n"
+	m, f, _ := start(day, page)
+	press(m, "<up><enter><enter><up><enter><enter><up><enter><enter><up><enter><enter>")
+	check(t, f, day, page)
+	if len(m.undo) > 0 || m.msg != "" {
+		t.Error(m.undo, m.msg)
+	}
+}
+
+func TestScrapToToday(t *testing.T) {
+	m, f, _ := start("scrap.txt", "stays\n")
+	press(m, "<tab><down><down>buy clamps<enter>- and hose<ctrl+t>") // right after typing
+	check(t, f, day, "• buy clamps\n– and hose\n")
+	check(t, f, "scrap.txt", "stays\n")
+	press(m, "<ctrl+z>")
+	check(t, f, day, "")
+	check(t, f, "scrap.txt", "stays\n\nbuy clamps\n- and hose\n")
+}
+
+func TestWideScrap(t *testing.T) {
+	m, _, _ := start()
+	m.W = 40
+	press(m, "<tab>"+strings.Repeat("漢", 21)+"END")
+	if v := m.View(); !strings.Contains(bare(v), "漢END") || !strings.Contains(v, "\x1b[7m") {
+		t.Error(v)
+	}
+}
+
+func TestPageCantSteer(t *testing.T) {
+	m, _, _ := start(day, "• pay\x1b]2;x\x07 now\n")
+	press(m, "<up><enter>")
+	if strings.Contains(m.View(), "\x1b]") {
+		t.Error("a page steered the terminal")
+	}
+}
+
+func TestWrapLong(t *testing.T) {
+	at := time.Now()
+	if ls := wrap(strings.Repeat("a", 200000), 40); len(ls) != 5000 {
+		t.Error(len(ls))
+	}
+	if time.Since(at) > time.Second {
+		t.Error("slow", time.Since(at))
+	}
+}
+
 // Any keys, any size: it never falls over, never draws outside the window, and undoing everything leaves the start.
 func TestAnyKeys(t *testing.T) {
 	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+f ctrl+f ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+y ctrl+z shift+up shift+down shift+left shift+right")

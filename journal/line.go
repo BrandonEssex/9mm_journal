@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -34,10 +35,29 @@ type Line struct {
 // typed are the marks people can write from any keyboard.
 var typed = map[rune]rune{'*': Task, '-': Note, 'o': Event, 'X': Done}
 
+// windows is what 0x80 to 0x9f are in Windows-1252. The rest of it is the same as Unicode.
+var windows = []rune("€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ")
+
+// decode reads a line that isn't UTF-8 the way older Windows programs wrote it, so its letters aren't lost.
+func decode(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	out := make([]rune, len(s))
+	for i := range len(s) {
+		out[i] = rune(s[i])
+		if s[i] >= 0x80 && s[i] < 0xa0 {
+			out[i] = windows[s[i]-0x80]
+		}
+	}
+	return string(out)
+}
+
 // ParseLine reads one line of a day's page.
 func ParseLine(raw string) Line {
-	body := strings.TrimLeft(raw, " \t")
-	l := Line{Raw: raw, Pre: raw[:len(raw)-len(body)], Text: strings.TrimSpace(body)}
+	text := decode(raw)
+	body := strings.TrimLeft(text, " \t")
+	l := Line{Raw: raw, Pre: text[:len(text)-len(body)], Text: strings.TrimSpace(body)}
 	r := []rune(body)
 	if len(r) < 2 || r[1] != ' ' {
 		return l
@@ -77,8 +97,11 @@ func (l Line) Set(mark rune, text string) Line {
 // Gone says the line has left this page for another day.
 func (l Line) Gone() bool { return l.Mark == Moved || l.Mark == Scheduled }
 
-// A line about an o ring isn't an event.
-var oRing = regexp.MustCompile(`(?i)^o rings?\b`)
+// A line about an o ring isn't an event, and one about an x ray isn't done.
+var (
+	oRing = regexp.MustCompile(`(?i)^o rings?\b`)
+	xRay  = regexp.MustCompile(`(?i)^x rays?\b`)
+)
 
 // Typed reads what someone typed: "- words" is a note, "o words" an event, anything else a task. "* words" is a task
 // whatever the words are.
@@ -106,14 +129,17 @@ func Typed(s string) (Line, bool) {
 // Copied reads a line from a list that came from somewhere else, where "x words" is a task that's done.
 func Copied(s string) (Line, bool) {
 	l, ok := Typed(s)
-	if rest, x := strings.CutPrefix(l.Text, "x "); ok && x && l.Mark == Task {
-		l = NewLine(Done, rest)
+	s = strings.TrimSpace(Clean(s))
+	if rest, x := strings.CutPrefix(s, "x "); ok && x && !xRay.MatchString(s) {
+		l, ok = Typed("* " + strings.TrimSpace(rest))
+		return NewLine(Done, l.Text), ok
 	}
 	return l, ok
 }
 
 // Editable is the line as someone would type it, the opposite of Typed.
 func (l Line) Editable() string {
+	l.Text = Clean(l.Text)
 	mark, plain, sure := Task, "", "* "
 	switch l.Mark {
 	case Note:
@@ -133,11 +159,11 @@ func Clean(s string) string {
 		if r == '\t' {
 			return ' '
 		}
-		if unicode.IsControl(r) || r == unicode.ReplacementChar || r == '\ufeff' || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+		if unicode.IsControl(r) || r == '\ufeff' || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
 			return -1
 		}
 		return r
-	}, s)
+	}, decode(s))
 }
 
 var projectRE = regexp.MustCompile(`(?:^|\s)\+(\p{L}[\p{L}\p{N}_-]*)`)

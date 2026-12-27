@@ -213,7 +213,7 @@ func TestSheetTyping(t *testing.T) {
 	for i, r := range "s!" {
 		s.Type(4+i, 0, r)
 	}
-	if got := s.String(); got != "tiles!paint\n" {
+	if got := s.String(); got != "tiles! paint\n" {
 		t.Errorf("%q", got)
 	}
 	s = ParseSheet("tie     paint\n")
@@ -318,7 +318,7 @@ func TestByteOrderMark(t *testing.T) {
 	m.Files["2027-01-05.txt"] = []byte("\ufeff• milk\r\n• eggs\r\n")
 	m.Files["scrap.txt"] = []byte("\ufefftap\r\n")
 	j := &Journal{Store: m}
-	ls, _ := j.Lines("2027-01-05")
+	ls := j.Lines("2027-01-05")
 	if len(ls) != 2 || ls[0].Line.Mark != Task {
 		t.Fatal(ls)
 	}
@@ -353,5 +353,77 @@ func TestEditable(t *testing.T) {
 	}
 	if l, _ := Copied("- x marks it"); l.Raw != "– x marks it" {
 		t.Error(l)
+	}
+}
+
+// A page from an old Windows editor keeps its letters.
+func TestNotUTF8(t *testing.T) {
+	j, m := book("2027-01-04.txt", "* caf\xe9 with Zo\xeb \x96 5\x80\r\n- caf\xe9 note\r\n", "scrap.txt", "caf\xe9\n")
+	if _, err := j.Roll("2027-01-05"); err != nil {
+		t.Fatal(err)
+	}
+	want(t, m, "2027-01-05.txt", "• café with Zoë – 5€\n")
+	want(t, m, "2027-01-04.txt", "> café with Zoë – 5€\n- caf\xe9 note\n") // the line that didn't change is as it was
+	if s, _ := j.Scrap(); s.Text(0, 0) != "café" {
+		t.Error(s.Text(0, 0))
+	}
+}
+
+func TestCarryKeepsIndent(t *testing.T) {
+	j, m := book("2027-01-04.txt", "* parent\n  * nested\n")
+	j.Roll("2027-01-05")
+	want(t, m, "2027-01-05.txt", "• parent\n  • nested\n")
+}
+
+func TestLetGo(t *testing.T) {
+	j, m := book("2027-01-04.txt", "• fix tap\n• old\n", "2027-01-05.txt", "• new\n")
+	j.Roll("2027-01-05")
+	ls, _ := j.Day("2027-01-05")
+	if _, err := j.Change(Ref{"2027-01-05.txt", 0, ls[0].Raw}, func(l Line) *Line { l = l.Set(Task, "fix tap today"); return &l }); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"• old", "• new"} {
+		if _, err := j.LetGo(Ref{"2027-01-05.txt", 1, s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(t, m, "2027-01-05.txt", "• fix tap today\n")
+	want(t, m, ".letgo", "2027-01-05 old\n") // new never was anywhere else
+	for words, n := range map[string]int{"tap": 1, "old": 1, "new": 0} {
+		if found, _ := j.Find(words); len(found) != n {
+			t.Errorf("%s: %v", words, found)
+		}
+	}
+}
+
+type broken struct{ *Mem }
+
+func (b broken) Read(name string) ([]byte, error) {
+	if name == "2020-01-01.txt" {
+		return nil, errors.New("no")
+	}
+	return b.Mem.Read(name)
+}
+
+// One page that can't be read doesn't stop the others.
+func TestUnreadablePage(t *testing.T) {
+	_, m := book("2020-01-01.txt", "• lost +a\n", "2027-01-04.txt", "• milk +b\n")
+	j := &Journal{Store: broken{m}}
+	if n, err := j.Roll("2027-01-05"); n != 1 || err != nil || j.Skipped == nil {
+		t.Error(n, err, j.Skipped)
+	}
+	if ps, err := j.ProjectNames(); len(ps) != 1 || err != nil {
+		t.Error(ps, err)
+	}
+	if found, err := j.Find("milk"); len(found) != 1 || err != nil {
+		t.Error(found, err)
+	}
+}
+
+func TestCopied(t *testing.T) {
+	for s, w := range map[string]string{"x done": "x done", "x ray the weld": "• x ray the weld", "* x marks it": "• x marks it", "x o ring": "x o ring"} {
+		if l, ok := Copied(s); !ok || l.Raw != w {
+			t.Errorf("%q gave %q", s, l.Raw)
+		}
 	}
 }
