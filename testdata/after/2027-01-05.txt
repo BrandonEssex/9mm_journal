@@ -1,5 +1,5 @@
 > call the plumber +kitchen
-  – ask about the old pipe
+  > ask about the old pipe
 ○ 2:00 dentist
 # written by hand
 

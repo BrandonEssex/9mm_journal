@@ -87,7 +87,7 @@ func TestEditKeepsWordsWhenThePageChanged(t *testing.T) {
 
 func TestProjectPage(t *testing.T) {
 	m, f, _ := start(day, "• tap +kitchen\n• milk\n", "scrap.txt", "tile +kitchen\n")
-	press(m, "<tab><tab><tab>")
+	press(m, "<ctrl+n><ctrl+n><ctrl+n>")
 	if m.tab != "+kitchen" {
 		t.Fatal(m.tab)
 	}
@@ -95,7 +95,7 @@ func TestProjectPage(t *testing.T) {
 	check(t, f, day, "• tap +kitchen\n• milk\n• sink +kitchen\n")
 	press(m, "<up><up> ") // past the scrap, onto the new line
 	check(t, f, day, "• tap +kitchen\n• milk\nx sink +kitchen\n")
-	press(m, "<ctrl+z><tab>")
+	press(m, "<ctrl+z><ctrl+n>")
 	if m.tab != "today" {
 		t.Error(m.tab)
 	}
@@ -103,7 +103,7 @@ func TestProjectPage(t *testing.T) {
 
 func TestFind(t *testing.T) {
 	m, f, _ := start("2026-11-30.txt", "> fix the Tap\nx new tap washer +kitchen\n", day, "• milk\n• fix the tap\n", "scrap.txt", "one\n  who has a tap wrench?   tap\n")
-	press(m, "<tab><tab><ctrl+f>TAP")
+	press(m, "<ctrl+n><ctrl+n><ctrl+f>TAP")
 	if v := bare(m.View()); !strings.Contains(v, "find › TAP") || strings.Contains(v, "milk") {
 		t.Fatal(v)
 	}
@@ -131,7 +131,7 @@ func TestFind(t *testing.T) {
 	if m.tab != scrap || len(m.input) != 0 {
 		t.Fatal(m.tab)
 	}
-	press(m, "<tab><right><ctrl+f><esc>") // back on the same week
+	press(m, "<ctrl+n><right><ctrl+f><esc>") // back on the same week
 	if m.tab != week || m.date != "2027-01-12" {
 		t.Fatal(m.tab, m.date)
 	}
@@ -140,7 +140,7 @@ func TestFind(t *testing.T) {
 
 func TestWeek(t *testing.T) {
 	m, f, _ := start("2026-12-28.txt", "x old\n", "2027-01-04.txt", "> milk\n– a note\n", day, "• milk\n", "2027-01-09.txt", "○ 2:00 dentist\n")
-	press(m, "<tab><tab>")
+	press(m, "<ctrl+n><ctrl+n>")
 	v := bare(m.View())
 	for _, s := range []string{"January 4 to 10", "Monday, January 4", "a note", "Sunday, January 10", "dentist"} {
 		if !strings.Contains(v, s) {
@@ -207,7 +207,7 @@ func TestAskOnce(t *testing.T) {
 
 func TestScrap(t *testing.T) {
 	m, f, _ := start()
-	press(m, "<tab><right><right>kitchen<enter>tile +kitchen<enter>")
+	press(m, "<ctrl+n><right><right>kitchen<enter>tile +kitchen<enter>")
 	check(t, f, "scrap.txt", "  kitchen\n  tile +kitchen\n")
 	press(m, "<up><shift+right><shift+right><shift+down>")
 	check(t, f, "scrap.txt", "\n    kitchen\n    tile +kitchen\n")
@@ -238,7 +238,7 @@ func TestOlderPage(t *testing.T) {
 	check(t, f, day, "• a\n")
 	press(m, "<ctrl+y>")
 	check(t, f, day, "• late\n• a\n")
-	press(m, "<ctrl+z><tab><tab><tab><up> ") // the kitchen page
+	press(m, "<ctrl+z><ctrl+n><ctrl+n><ctrl+n><up> ") // the kitchen page
 	check(t, f, "2027-01-04.txt", "> tap +kitchen\n")
 	check(t, f, day, "• tap +kitchen\n• a\n")
 	if !strings.Contains(bare(m.View()), "on today's page now") {
@@ -282,7 +282,7 @@ func TestGauge(t *testing.T) {
 				if m.tab == today && !strings.HasSuffix(top, "  "+strings.Repeat("▮", n)) || !strings.Contains(top, m.tab) {
 					t.Fatalf("%d tasks, %d wide: %q", n, m.W, top)
 				}
-				press(m, "<tab>")
+				press(m, "<ctrl+n>")
 			}
 		}
 	}
@@ -300,11 +300,11 @@ func TestPaste(t *testing.T) {
 // The bar stays on the line that was changed, so pressing twice does two things to one line.
 func TestFollow(t *testing.T) {
 	m, f, _ := start("2027-01-04.txt", "x one\nx two\n")
-	press(m, "<tab><tab><up><up>  ")
+	press(m, "<ctrl+n><ctrl+n><up><up>  ")
 	check(t, f, "2027-01-04.txt", "> one\nx two\n")
 	check(t, f, day, "x one\n")
 	m, f, _ = start(day, "• a +k\n• b\n")
-	press(m, "<tab><tab><up><up>")
+	press(m, "<ctrl+n><ctrl+n><up><up>")
 	m.Press(Key{Text: ">"})
 	m.Press(Key{Text: ">"})
 	check(t, f, day, "> a +k\n• b\n")
@@ -327,7 +327,7 @@ func TestEditNothing(t *testing.T) {
 
 func TestScrapToToday(t *testing.T) {
 	m, f, _ := start("scrap.txt", "stays\n")
-	press(m, "<tab><down><down>buy clamps<enter>- and hose<ctrl+t>") // right after typing
+	press(m, "<ctrl+n><down><down>buy clamps<enter>- and hose<ctrl+t>") // right after typing
 	check(t, f, day, "• buy clamps\n– and hose\n")
 	check(t, f, "scrap.txt", "stays\n")
 	press(m, "<ctrl+z>")
@@ -338,7 +338,7 @@ func TestScrapToToday(t *testing.T) {
 func TestWideScrap(t *testing.T) {
 	m, _, _ := start()
 	m.W = 40
-	press(m, "<tab>"+strings.Repeat("漢", 21)+"END")
+	press(m, "<ctrl+n>"+strings.Repeat("漢", 21)+"END")
 	if v := m.View(); !strings.Contains(bare(v), "漢END") || !strings.Contains(v, "\x1b[7m") {
 		t.Error(v)
 	}
@@ -383,7 +383,7 @@ func TestOtherDays(t *testing.T) {
 	}
 	press(m, "<esc>oil +car<enter>") // on a past page, it still comes to today
 	check(t, f, "2027-01-02.txt", "> oil +car\n")
-	press(m, "<tab><ctrl+g>thu<enter>")
+	press(m, "<ctrl+n><ctrl+g>thu<enter>")
 	if m.tab != today || m.date != "2027-01-07" {
 		t.Error(m.tab, m.date)
 	}
@@ -395,7 +395,7 @@ func TestOtherDays(t *testing.T) {
 // A line that's half written is still there after a look somewhere else.
 func TestHalfTyped(t *testing.T) {
 	m, f, _ := start(day, "• a\n")
-	press(m, "buy <ctrl+f>a<enter>milk<tab><ctrl+g>thu<enter> and eggs<enter>")
+	press(m, "buy <ctrl+f>a<enter>milk<ctrl+n><ctrl+g>thu<enter> and eggs<enter>")
 	check(t, f, "2027-01-07.txt", "• buy milk and eggs\n")
 }
 
@@ -416,7 +416,7 @@ func TestJump(t *testing.T) {
 	if v := bare(m.View()); m.tab != "+boat" || !strings.Contains(v, "x a") && !strings.Contains(v, "▬  a") {
 		t.Error(m.tab, v)
 	}
-	press(m, "<tab>")
+	press(m, "<ctrl+n>")
 	if m.tab != "+kitchen" {
 		t.Error(m.tab)
 	}
@@ -447,13 +447,12 @@ func TestWait(t *testing.T) {
 func TestHelpFits(t *testing.T) {
 	for _, tab := range []string{today, scrap} {
 		m, _, _ := start()
-		m.goTo(tab)
 		for _, h := range []int{40, 24, 19} {
+			m.goTo(tab)
 			m.W, m.H = 80, h
-			press(m, "<esc>")
 			m.help = true
 			v := bare(m.View())
-			if n := strings.Count(v, "\n") + 1; n > h || !strings.Contains(v, "^c") || !strings.Contains(v, "9mm") {
+			if n := strings.Count(v, "\n") + 1; n > h || !strings.Contains(v, "^c") || !strings.Contains(v, "9mm") || !strings.Contains(v, "o 2:00 dentist") || tab == scrap && !strings.Contains(v, "On today's page") {
 				t.Errorf("%s %d: %d rows\n%s", tab, h, n, v)
 			}
 			m.help = false
@@ -463,7 +462,7 @@ func TestHelpFits(t *testing.T) {
 
 // Any keys, any size: it never falls over, never draws outside the window, and undoing everything leaves the start.
 func TestAnyKeys(t *testing.T) {
-	names := strings.Fields("up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+f ctrl+f ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+y ctrl+z shift+up shift+down shift+left shift+right")
+	names := strings.Fields("ctrl+n ctrl+n ctrl+p tab shift+tab up down left right enter enter esc tab tab shift+tab backspace delete home end ctrl+d ctrl+f ctrl+f ctrl+k ctrl+l ctrl+t ctrl+u ctrl+w ctrl+y ctrl+z shift+up shift+down shift+left shift+right")
 	text := []string{" ", " ", ">", "?", "- ", "o ", "a", "b", "+den", "漢", "é", "\x1b[2J", "one\ntwo", "a longer line that has to wrap somewhere +kitchen"}
 	for seed := int64(0); seed < 40; seed++ {
 		r := rand.New(rand.NewSource(seed))
@@ -527,4 +526,100 @@ func bare(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// Tab goes under a line and shift+tab comes back out, the way an outline does.
+func TestNested(t *testing.T) {
+	m, f, _ := start()
+	press(m, "<tab>")
+	if len(m.items) != 0 || !strings.Contains(m.msg, "Write a line first") {
+		t.Error(m.msg)
+	}
+	press(m, "plan the kitchen<enter><tab>measure<enter>o 2:00 plumber<enter><tab>- ask about the drain<enter><shift+tab>pick tile<enter><shift+tab><shift+tab>milk<enter>eggs<enter>")
+	check(t, f, day, "• plan the kitchen\n  • measure\n  ○ 2:00 plumber\n    – ask about the drain\n  • pick tile\n• milk\n• eggs\n")
+	press(m, "<up><up><up><up><up><up><tab>x") // under the one that's picked, shown where it will be
+	v := strings.Split(bare(m.View()), "\n")
+	if !strings.Contains(v[4], "measure") || !strings.HasPrefix(v[5], " ▌     ▬▸ x") {
+		t.Error(strings.Join(v, "\n"))
+	}
+	press(m, "<esc><up>")
+	if m.picked().line.Text != "eggs" && m.picked().line.Text != "plan the kitchen" {
+		t.Error(m.picked())
+	}
+	press(m, "<esc><esc>bread<tab><tab> and butter<enter><esc>jam<enter>") // half typed, it can still go under
+	if !strings.HasSuffix(string(f.Files[day]), "• eggs\n  • bread and butter\n• jam\n") {
+		t.Errorf("%q", f.Files[day])
+	}
+	press(m, "<ctrl+z><ctrl+z>")
+	if !strings.HasSuffix(string(f.Files[day]), "• milk\n• eggs\n") {
+		t.Errorf("%q", f.Files[day])
+	}
+}
+
+func TestNestedLeave(t *testing.T) {
+	const page = "• a\n  • b\n• c\n"
+	m, f, _ := start(day, page)
+	for keys, want := range map[string]string{"<up><up><tab><up>": "b", "<up><up><up><tab><down>": "c", "<up><up><tab><esc>": "b", "<up><up><tab><enter>": "b"} {
+		press(m, "<esc>"+keys)
+		if it := m.picked(); it == nil || it.line.Text != want || m.nest != nil {
+			t.Error(keys, it)
+		}
+	}
+	press(m, "<esc><up><tab>gone") // the line it goes under is changed elsewhere, and what was typed stays
+	f.Files[day] = []byte("• a\n")
+	press(m, "!<enter>")
+	check(t, f, day, "• a\n• gone!\n")
+	m, f, _ = start(day, page)
+	m.H = 9
+	press(m, "<up><up><up><tab>"+strings.Repeat("long ", 40))
+	if v := bare(m.View()); !strings.Contains(v, "long  ") {
+		t.Error(v)
+	}
+}
+
+func TestShift(t *testing.T) {
+	m, f, _ := start(day, "• a\n• b\n  – c\n• d\n")
+	press(m, "<up><up><up><shift+right>")
+	check(t, f, day, "• a\n  • b\n    – c\n• d\n")
+	if it := m.picked(); it == nil || it.line.Text != "b" {
+		t.Error(it)
+	}
+	press(m, "<shift+tab><shift+down>")
+	check(t, f, day, "• a\n• d\n• b\n  – c\n")
+	press(m, "<shift+up><shift+up>")
+	check(t, f, day, "• b\n  – c\n• a\n• d\n")
+	press(m, "<ctrl+d>")
+	check(t, f, day, "• a\n• d\n")
+	if !strings.Contains(m.msg, "“b” and what's under it") {
+		t.Error(m.msg)
+	}
+	press(m, "<ctrl+z><ctrl+z><ctrl+z><ctrl+z><ctrl+z><ctrl+z>")
+	check(t, f, day, "• a\n• b\n  – c\n• d\n")
+}
+
+// On a project's page, and on the week, tab needs to know which line.
+func TestNestedElsewhere(t *testing.T) {
+	m, f, _ := start("2027-01-04.txt", "x tap +kitchen\n", day, "• sink +kitchen\n• milk\n")
+	press(m, "<ctrl+p><tab>")
+	if m.tab != "+kitchen" || !strings.Contains(m.msg, "Pick a line") {
+		t.Fatal(m.tab, m.msg)
+	}
+	press(m, "<up><up><tab>- new trap<enter>")
+	check(t, f, day, "• sink +kitchen\n  – new trap +kitchen\n• milk\n")
+	press(m, "<esc><ctrl+p><up><up><up><up><tab>- done early<enter>") // the week, under Monday's
+	check(t, f, "2027-01-04.txt", "x tap +kitchen\n  – done early\n")
+	press(m, "washer<enter>") // an open task still comes to today
+	check(t, f, "2027-01-04.txt", "x tap +kitchen\n  – done early\n  > washer\n")
+	if !strings.HasPrefix(string(f.Files[day]), "• washer\n") {
+		t.Errorf("%q", f.Files[day])
+	}
+}
+
+func TestScrapTab(t *testing.T) {
+	m, f, _ := start()
+	press(m, "<ctrl+n>kitchen<enter><tab>tile<enter>paint<enter><shift+tab>one<esc>")
+	check(t, f, "scrap.txt", "kitchen\n    tile\n    paint\none\n")
+	if m.tab != today {
+		t.Error(m.tab)
+	}
 }

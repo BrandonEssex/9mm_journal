@@ -44,6 +44,15 @@ type spot struct {
 	text  string
 }
 
+// nest is a place under some line for the one being typed, or up levels further out.
+type nest struct {
+	ref  journal.Ref
+	up   int
+	deep int    // how many lines ref is under
+	pre  string // how the new line starts
+	row  int    // the item it comes before on the screen
+}
+
 type Model struct {
 	J    *journal.Journal
 	Now  func() time.Time
@@ -63,6 +72,7 @@ type Model struct {
 	asked    int   // how many times
 
 	follow *spot // where the picked line went
+	nest   *nest // where the line being typed goes, if it isn't the end of the page
 
 	going bool // a day is being typed, to turn to or to send the picked line to
 	input []rune
@@ -209,6 +219,7 @@ func (m *Model) refresh() {
 	default:
 		m.gathered(m.J.Project(m.tab[1:]))
 	}
+	m.nestle()
 	if m.follow != nil {
 		m.sel, picked, m.follow = m.find(*m.follow), nil, nil
 	}
@@ -231,6 +242,74 @@ func (m *Model) refresh() {
 	}
 	if m.tab == find && m.sel < 0 && len(m.items) > 0 {
 		m.sel = 1 // the first line, under its heading
+	}
+}
+
+// nestle finds the place for a nested line again, because the page may have changed.
+func (m *Model) nestle() {
+	n := m.nest
+	if n == nil {
+		return
+	}
+	at, pre, deep, err := m.J.Place(n.ref, n.up)
+	if err != nil || n.up > deep && m.tab == today && !m.after(n.ref.File, at) {
+		m.nest = nil // it's gone, or this is the end of the page, where lines go anyway
+		return
+	}
+	n.pre, n.deep, n.row = pre, deep, 0
+	for i, it := range m.items {
+		if it.head == "" && it.ref.File == n.ref.File && it.ref.Index < at {
+			n.row = i + 1
+		}
+	}
+	if n.row == 0 {
+		m.nest = nil
+	}
+}
+
+// after says there's something on the screen from line at of a page on.
+func (m *Model) after(file string, at int) bool {
+	for _, it := range m.items {
+		if it.head == "" && it.ref.File == file && it.ref.Index >= at {
+			return true
+		}
+	}
+	return false
+}
+
+// in goes a step in: the next line goes under the picked one, or under the last one.
+func (m *Model) in() {
+	if m.nest != nil {
+		m.nest.up = max(m.nest.up-1, 0)
+		return
+	}
+	it, up := m.picked(), 0
+	if it == nil && m.tab == today && len(m.items) > 0 {
+		last := m.items[len(m.items)-1]
+		it = &last
+		if _, _, deep, err := m.J.Place(last.ref, 0); err == nil {
+			up = deep
+		}
+	}
+	switch {
+	case it == nil && m.tab == today:
+		m.msg = "Write a line first. Then tab starts one under it."
+	case it == nil:
+		m.msg = "Pick a line with ↑ first. Then tab starts one under it."
+	case it.ref.File == journal.ScrapFile || it.line.Mark == journal.Plain || it.line.Gone():
+		m.msg = "Nothing goes under that one."
+	default:
+		m.nest = &nest{ref: it.ref, up: up}
+	}
+}
+
+// out goes back out a step, or takes the picked line out from under another.
+func (m *Model) out() {
+	switch {
+	case m.nest != nil:
+		m.nest.up = min(m.nest.up+1, m.nest.deep+1)
+	case len(m.input) == 0:
+		m.shift(-1)
 	}
 }
 
@@ -321,7 +400,7 @@ func (m *Model) turn(by int) {
 }
 
 func (m *Model) goTo(tab string) {
-	m.tab, m.sel, m.top, m.held, m.run = tab, -1, 0, nil, ""
+	m.tab, m.sel, m.top, m.held, m.run, m.nest = tab, -1, 0, nil, "", nil
 	m.date = m.day
 	m.items = nil
 }
@@ -350,6 +429,7 @@ func (m *Model) Press(k Key) {
 	case m.tab == find:
 		m.pressFind(k)
 	case k.Name == "ctrl+g" && m.edit == nil:
+		m.nest = nil
 		m.aside(nil)
 		m.going, m.run, m.held = true, "", nil
 	case k.Name == "ctrl+f" && m.edit == nil:
@@ -357,9 +437,9 @@ func (m *Model) Press(k Key) {
 		m.aside(nil)
 		m.goTo(find)
 		m.was = was
-	case k.Name == "tab" && m.edit == nil:
+	case (k.Name == "ctrl+n" || k.Name == "pgdown") && m.edit == nil:
 		m.turn(1)
-	case k.Name == "shift+tab" && m.edit == nil:
+	case (k.Name == "ctrl+p" || k.Name == "pgup") && m.edit == nil:
 		m.turn(-1)
 	case k.Name == "ctrl+z":
 		m.back(&m.undo, &m.redo, "Nothing to undo.")
@@ -375,7 +455,7 @@ func (m *Model) Press(k Key) {
 
 // back takes the last act off one pile, turns it around and puts it on the other.
 func (m *Model) back(from, to *[]journal.Undo, none string) {
-	m.held, m.run = nil, ""
+	m.held, m.run, m.nest = nil, "", nil
 	if len(*from) == 0 {
 		m.msg = none
 		return
@@ -471,7 +551,8 @@ func (m *Model) pressFind(k Key) {
 			m.aside(m.half)
 			m.open(*it)
 		}
-	case "esc", "tab", "shift+tab", "ctrl+f":
+	case "tab", "shift+tab":
+	case "esc", "ctrl+f":
 		m.aside(m.half)
 		m.goTo(m.was.tab)
 		m.date = m.was.date
@@ -503,7 +584,23 @@ func (m *Model) open(it item) {
 }
 
 func (m *Model) pressList(k Key) {
+	switch {
+	case m.edit != nil:
+	case k.Name == "tab":
+		m.in()
+		return
+	case k.Name == "shift+tab":
+		m.out()
+		return
+	case m.nest != nil && len(m.input) == 0 && k.Name != "":
+		m.leave(k)
+		return
+	}
 	if len(m.input) > 0 || m.edit != nil {
+		m.typing(k)
+		return
+	}
+	if m.nest != nil && k.Text != "?" {
 		m.typing(k)
 		return
 	}
@@ -513,10 +610,20 @@ func (m *Model) pressList(k Key) {
 		m.step(-1)
 	case "down":
 		m.step(1)
-	case "shift+up":
-		m.swap(-1)
-	case "shift+down":
-		m.swap(1)
+	case "shift+up", "shift+down":
+		by := 1
+		if k.Name == "shift+up" {
+			by = -1
+		}
+		if it != nil && (m.tab == today || m.tab == week) {
+			u, to, err := m.J.Slide(it.ref, by, m.shown)
+			m.did(u, err)
+			m.follow = &spot{file: to.File, index: to.Index}
+		}
+	case "shift+right":
+		m.shift(1)
+	case "shift+left":
+		m.shift(-1)
 	case "left", "right":
 		if m.tab == today || m.tab == week {
 			by := 1
@@ -529,10 +636,14 @@ func (m *Model) pressList(k Key) {
 			m.date, m.sel, m.top = journal.AddDays(m.date, by), -1, 0
 		}
 	case "esc":
-		if m.sel < 0 {
+		switch {
+		case m.sel >= 0:
+			m.sel = -1
+		case m.date != m.day:
 			m.date = m.day
+		default:
+			m.goTo(today)
 		}
-		m.sel = -1
 	case "enter":
 		if it != nil && it.ref.File != journal.ScrapFile && !it.line.Gone() {
 			m.edit = it
@@ -541,9 +652,7 @@ func (m *Model) pressList(k Key) {
 		}
 	case "ctrl+d", "delete":
 		if it != nil && it.ref.File != journal.ScrapFile {
-			if m.did(m.J.LetGo(it.ref)) {
-				m.gone("Deleted.", it.line)
-			}
+			m.drop("Deleted.", *it)
 		}
 	case "ctrl+k":
 		if m.ask != nil {
@@ -551,9 +660,7 @@ func (m *Model) pressList(k Key) {
 		}
 	case "ctrl+l":
 		if m.ask != nil {
-			if m.did(m.J.LetGo(m.ask.ref)) {
-				m.gone("Let go.", m.ask.line)
-			}
+			m.drop("Let go.", *m.ask)
 		}
 	case "":
 		switch {
@@ -581,15 +688,45 @@ func (m *Model) pressList(k Key) {
 	}
 }
 
-// swap trades places with the next line up or down on the same day.
-func (m *Model) swap(by int) {
-	it, i := m.picked(), m.sel+by
-	if it == nil || m.tab != today && m.tab != week || i < 0 || i >= len(m.items) || m.items[i].ref.File != it.ref.File {
-		return
+// shown says a line is on the screen, on the page that's open.
+func (m *Model) shown(l journal.Line) bool { return m.tab == today || !l.Gone() }
+
+// shift puts the picked line under the one before it, or takes it back out.
+func (m *Model) shift(by int) {
+	if it := m.picked(); it != nil && (m.tab == today || m.tab == week) {
+		u, to, err := m.J.Nest(it.ref, by)
+		m.did(u, err)
+		m.follow = &spot{file: to.File, index: to.Index}
 	}
-	to := m.items[i].ref
-	m.did(m.J.Swap(it.ref, to))
-	m.follow = &spot{file: to.File, index: to.Index}
+}
+
+// drop takes a line off its page, with what's under it.
+func (m *Model) drop(how string, it item) bool {
+	n := m.J.Below(it.ref)
+	if !m.did(m.J.LetGo(it.ref)) {
+		return false
+	}
+	m.gone(how, it.line)
+	if n > 0 {
+		m.msg = how + " ^z brings back “" + journal.Clean(it.line.Text) + "” and what's under it."
+	}
+	return true
+}
+
+// leave stops writing where nothing was typed yet, and the lines around it can be picked again.
+func (m *Model) leave(k Key) {
+	row := m.nest.row
+	m.nest = nil
+	switch k.Name {
+	case "enter", "esc":
+	case "up":
+		m.sel = row - 1
+	case "down":
+		m.sel = row - 1
+		m.step(1)
+	default:
+		m.pressList(k)
+	}
 }
 
 func (it item) spot(to, text string) *spot {
@@ -619,7 +756,7 @@ func (m *Model) typing(k Key) {
 				add = append(add, m.mine(l))
 			}
 		}
-		if len(add) > 0 && !m.did(m.J.Add(m.target(), add...)) {
+		if len(add) > 0 && !m.write(add...) {
 			return
 		}
 		m.input, m.cur = nil, 0
@@ -627,7 +764,7 @@ func (m *Model) typing(k Key) {
 	case "enter":
 		m.commit()
 	case "esc":
-		m.input, m.cur, m.edit = nil, 0, nil
+		m.input, m.cur, m.edit, m.nest = nil, 0, nil, nil
 	case "left":
 		m.cur = max(m.cur-1, 0)
 	case "right":
@@ -658,6 +795,18 @@ func (m *Model) typing(k Key) {
 		m.input = append(m.input[:i], m.input[m.cur:]...)
 		m.cur = i
 	}
+}
+
+// write puts lines at the end of the page, or where tab said.
+func (m *Model) write(add ...journal.Line) bool {
+	if m.nest == nil {
+		return m.did(m.J.Add(m.target(), add...))
+	}
+	u, last, err := m.J.Under(m.nest.ref, m.nest.up, add...)
+	if m.did(u, err) {
+		m.nest, m.sel = &nest{ref: last, up: 1}, -1 // the next one goes beside it
+	}
+	return err == nil
 }
 
 // target is the day a new line goes on.
@@ -692,10 +841,9 @@ func (m *Model) commit() {
 	case m.edit != nil && string(m.input) == m.edit.line.Editable():
 		// nothing was changed, so the page isn't either
 	case m.edit != nil && !ok:
-		if !m.did(m.J.LetGo(m.edit.ref)) {
+		if !m.drop("Deleted.", *m.edit) {
 			return
 		}
-		m.gone("Deleted.", m.edit.line)
 	case m.edit != nil:
 		if !m.did(m.J.Change(m.edit.ref, func(old journal.Line) *journal.Line {
 			mark := l.Mark
@@ -708,7 +856,7 @@ func (m *Model) commit() {
 			return // what was typed stays in the box
 		}
 		m.follow = m.edit.spot(m.day, l.Text)
-	case ok && plus(l):
+	case ok && m.nest == nil && plus(l):
 		if p := journal.Projects(l.Text)[0]; has(m.projects, p) {
 			m.input, m.cur = nil, 0
 			m.goTo("+" + p)
@@ -717,11 +865,11 @@ func (m *Model) commit() {
 		}
 		return
 	case ok:
-		if !m.did(m.J.Add(m.target(), m.mine(l))) {
+		if !m.write(m.mine(l)) {
 			return
 		}
 		m.sel = -1
-		if m.tab == week && !has(journal.Week(m.date), m.day) {
+		if m.tab == week && m.nest == nil && !has(journal.Week(m.date), m.day) {
 			m.msg = "On today's page: " + l.Text
 		}
 	}
@@ -778,6 +926,12 @@ func (m *Model) pressSheet(k Key) {
 		m.cx, m.left = 0, 0
 	case "end", "ctrl+e":
 		m.cx = m.sheet.End(m.cy)
+	case "tab": // in to the next stop, and Enter comes back to it
+		m.cx = m.cx/4*4 + 4
+		m.left = m.cx
+	case "shift+tab":
+		m.cx = max(m.cx-1, 0) / 4 * 4
+		m.left = m.cx
 	case "enter":
 		m.cx, m.cy = m.left, m.cy+1 // and the next line is undone on its own
 	case "backspace":
@@ -840,6 +994,7 @@ func (m *Model) pressSheet(k Key) {
 			m.msg = fmt.Sprintf("%d lines are on today's page now. ^z puts them back.", len(add))
 		}
 	case "esc":
+		m.goTo(today)
 	case "":
 		if k.Text == "?" && m.sheet.At(m.cx, m.cy) == ' ' && m.sheet.At(m.cx-1, m.cy) == ' ' {
 			m.help = true

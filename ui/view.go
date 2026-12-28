@@ -229,7 +229,8 @@ func (m *Model) list(w, h int) []string {
 	}
 	if len(m.items) == 0 {
 		if h > 10 && m.date == m.day {
-			out = append(out, "", "  Type something and press Enter.", "", paint(dim, "  Put +kitchen on it, and it's on the kitchen page too."))
+			out = append(out, "", "  Type something and press Enter.", "", paint(dim, "  fix the tap      is a task"),
+				paint(dim, "  o 2:00 dentist   is an event or a meeting"), paint(dim, "  - it drips       is a note"))
 		} else {
 			out = append(out, paint(dim, "   Nothing here."))
 		}
@@ -239,7 +240,21 @@ func (m *Model) list(w, h int) []string {
 	first, last := 0, 0
 	now := 0 // the row today starts on, in a week
 	heads := map[int]bool{}
+	// The line being typed shows where it will be.
+	nested := func(i int) {
+		if m.nest == nil || m.nest.row != i {
+			return
+		}
+		mk := journal.Task
+		if l, ok := journal.Typed(string(m.input)); ok {
+			mk = l.Mark
+		}
+		in := indent(m.nest.pre, w)
+		first, last = len(rows), len(rows)+1
+		rows = append(rows, " "+paint(yellow, "▌")+" "+strings.Repeat(" ", in)+mark(mk)+" "+m.box(w-7-in, true))
+	}
 	for i, it := range m.items {
+		nested(i)
 		start := len(rows)
 		if it.head != "" {
 			if i > 0 && (m.tab != week || m.items[i-1].head == "") {
@@ -253,8 +268,8 @@ func (m *Model) list(w, h int) []string {
 			rows = append(rows, " "+paint(color, fit(it.head, w-2)))
 			continue
 		}
-		in := min(width(strings.ReplaceAll(it.line.Pre, "\t", "    ")), w/3)
-		on := i == m.sel
+		in := indent(it.line.Pre, w)
+		on := i == m.sel && m.nest == nil
 		base := ""
 		switch it.line.Mark {
 		case journal.Done, journal.Moved, journal.Scheduled, journal.Waiting:
@@ -277,8 +292,9 @@ func (m *Model) list(w, h int) []string {
 			first, last = start, len(rows)
 		}
 	}
+	nested(len(m.items))
 	// Keep the picked line in sight, or the end of the page when nothing is picked.
-	if m.sel < 0 {
+	if m.sel < 0 && m.nest == nil {
 		first, last = len(rows)-1, len(rows)
 		if m.tab != today {
 			first, last = 0, 1
@@ -297,6 +313,11 @@ func (m *Model) list(w, h int) []string {
 		m.top++ // open on a day's name, not on lines whose day is out of sight
 	}
 	return append(out, rows[m.top:min(m.top+h, len(rows))]...)
+}
+
+// indent is how far in a line is drawn.
+func indent(pre string, w int) int {
+	return min(width(strings.ReplaceAll(pre, "\t", "    ")), w/3)
 }
 
 func (m *Model) foot(w int) []string {
@@ -332,20 +353,25 @@ func (m *Model) foot(w int) []string {
 		return []string{m.prompt(w), " " + paint(yellow, fit(say, w-2)), " " + paint(dim, fit(keys, w-2))}
 	}
 	if m.tab == scrap {
-		keys := "shift+arrows move words   ^t to today   ^f find   ^g day   tab next   ? keys"
+		keys := "esc today's page   ^t send words there   shift+arrows move them   ? all keys"
 		return []string{note, " " + paint(dim, fit(keys, w-2))}
 	}
-	keys := "- note   o event   ↑ pick   ^f find   ^g day   tab next   ? keys   ^c quit"
-	if w < 76 {
-		keys = "? keys   ^c quit   tab next   ↑ pick   - note   o event"
+	keys := "- note   o event   tab under   ↑ pick   ^n next page   ? all keys   ^c quit"
+	if w < 77 {
+		keys = "? keys   - note   o event   tab under   ^n next   ↑ pick   ^c quit"
 	}
 	switch {
 	case m.tab == find:
 		keys = "↑ ↓ pick a line   enter open its page   esc back"
 	case m.edit != nil:
 		keys = "enter save   esc leave it as it was"
+	case m.nest != nil:
+		keys = "enter save   tab further in   shift+tab back out   esc stop"
 	case m.sel >= 0:
-		keys = "space done  > tomorrow  ^g day  ~ wait  shift+↑ move  enter edit  ^d delete"
+		keys = "space done  > tomorrow  ^g day  tab under  shift+↑ move  enter edit  ^d delete"
+	}
+	if m.nest != nil {
+		return []string{"", note, " " + paint(dim, fit(keys, w-2))}
 	}
 	return []string{m.prompt(w), note, " " + paint(dim, fit(keys, w-2))}
 }
@@ -380,6 +406,12 @@ func (m *Model) prompt(w int) string {
 		lead = paint(accent, " day ›") + " "
 		room = max(w-9, 3)
 	}
+	return lead + m.box(room, m.sel < 0 || m.going || len(m.input) > 0)
+}
+
+// box is what's being typed, as much as fits, with the cursor in it.
+func (m *Model) box(room int, cursor bool) string {
+	room = max(room, 3)
 	from := 0
 	for from < m.cur && width(string(m.input[from:m.cur])) >= room {
 		from++
@@ -397,10 +429,10 @@ func (m *Model) prompt(w int) string {
 		}
 		used += rw
 	}
-	if m.cur == len(m.input) && (m.sel < 0 || m.going) || m.cur == len(m.input) && len(m.input) > 0 {
+	if m.cur == len(m.input) && cursor {
 		s += paint(invert, " ")
 	}
-	return lead + s
+	return s
 }
 
 func (m *Model) sheetView(w, h int) []string {
@@ -475,19 +507,22 @@ func (m *Model) helpPage(w, h int) []string {
 	part := func(name string, keys ...string) {
 		rows = append(rows, " "+paint(accent, name))
 		for i := 0; i < len(keys); i += 2 {
-			rows = append(rows, "   "+keys[i]+strings.Repeat(" ", max(16-width(keys[i]), 1))+paint(dim, fit(keys[i+1], w-20)))
+			rows = append(rows, "   "+keys[i]+strings.Repeat(" ", max(18-width(keys[i]), 1))+paint(dim, fit(keys[i+1], w-22)))
 		}
 	}
+	write := []string{"fix the tap", "a task", "o 2:00 dentist", "an event or a meeting", "- it drips", "a note",
+		"~ Sam: the keys", "a task that waits on someone", "+kitchen", "on any line, puts it on the kitchen page too"}
 	if m.tab == scrap {
-		part("Scrap sheet", "arrows", "go anywhere and type", "shift+arrows", "move the words you're on", "^t", "send them to today", "^d", "delete them")
+		part("On today's page (esc), type and press Enter", write...)
+		part("This is the scrap sheet, so type anywhere", "shift+arrows", "move the words you're on", "^t  ^d", "send them to today, or delete them")
+		part("Anywhere", "^n  ^p", "next page, page before", "^g  ^f", "turn to a day, find a line", "^z  ^y", "undo, redo", "^c", "quit")
 	} else {
-		part("Write", "words", "a task (* words, if they start with a mark)", "- words", "a note", "o words", "an event",
-			"~ words", "a task that waits on someone", "+word", "put the line in a project, or alone, open it")
-		part("Pick a line with ↑ ↓", "space", "done, or not done", "~", "wait on someone, or stop waiting", ">  ^g", "move it to tomorrow, or another day",
-			"shift+↑ ↓", "move it up or down", "enter", "change it", "^d", "delete it")
+		part("Type and press Enter", append(write, "tab", "start one under a line, and shift+tab comes back out")...)
+		part("On a line, picked with ↑ ↓", "space", "done, or not done", "shift+arrows", "move it up, down, in or out",
+			">  ^g", "send it to tomorrow, or another day", "enter  ^d", "change it, or delete it")
+		part("Anywhere", "^n  ^p", "next page, page before", "← →", "the day, or week, before or after", "^g  ^f", "turn to a day, find a line",
+			"^z  ^y", "undo, redo", "^c", "quit")
 	}
-	part("Anywhere", "tab", "next page", "← →", "the day, or week, before or after", "^g", "turn to a day: thu, +21, 1/14",
-		"^f", "find a line", "^z  ^y", "undo, redo", "^c", "quit")
 	if len(rows)+2 > h { // a small window: the keys say enough without the headings
 		all := rows
 		rows = nil

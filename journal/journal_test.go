@@ -512,15 +512,122 @@ func TestWaiting(t *testing.T) {
 	want(t, m, "2027-01-06.txt", "~ Dave: rules +work\n")
 }
 
-func TestSwap(t *testing.T) {
-	j, m := book("2027-01-05.txt", "* a\nplain\n• b\n")
-	u, err := j.Swap(Ref{"2027-01-05.txt", 0, "* a"}, Ref{"2027-01-05.txt", 2, "• b"})
+func all(Line) bool { return true }
+
+const tree = "• a\n  • b\n    – c\n  x d\n\n• e\n"
+
+func ref(m *Mem, i int) Ref {
+	return Ref{"2027-01-05.txt", i, strings.Split(string(m.Files["2027-01-05.txt"]), "\n")[i]}
+}
+
+func TestSlide(t *testing.T) {
+	for _, c := range []struct {
+		line, by int
+		want     string
+	}{
+		{0, 1, "• e\n\n• a\n  • b\n    – c\n  x d\n"},
+		{5, -1, "• e\n\n• a\n  • b\n    – c\n  x d\n"},
+		{1, 1, "• a\n  x d\n  • b\n    – c\n\n• e\n"},
+		{3, -1, "• a\n  x d\n  • b\n    – c\n\n• e\n"},
+		{1, -1, tree}, {3, 1, tree}, {2, -1, tree}, {0, -1, tree}, {5, 1, tree},
+	} {
+		j, m := book("2027-01-05.txt", tree)
+		r := ref(m, c.line)
+		u, to, err := j.Slide(r, c.by, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(t, m, "2027-01-05.txt", c.want)
+		if ref(m, to.Index).Raw != r.Raw {
+			t.Errorf("line %d by %d is said to be at %d", c.line, c.by, to.Index)
+		}
+		j.Undo(u)
+		want(t, m, "2027-01-05.txt", tree)
+	}
+	j, m := book("2027-01-05.txt", "* a\nplain\n> gone\n• b\n") // past what isn't shown
+	j.Slide(ref(m, 3), -1, func(l Line) bool { return !l.Gone() })
+	want(t, m, "2027-01-05.txt", "* a\n• b\n> gone\nplain\n")
+}
+
+func TestNest(t *testing.T) {
+	for _, c := range []struct {
+		line, by int
+		want     string
+	}{
+		{5, 1, "• a\n  • b\n    – c\n  x d\n\n  • e\n"},
+		{3, 1, "• a\n  • b\n    – c\n    x d\n\n• e\n"},
+		{1, -1, "• a\n  x d\n• b\n  – c\n\n• e\n"},
+		{2, -1, "• a\n  • b\n  – c\n  x d\n\n• e\n"},
+		{0, 1, tree}, {1, 1, tree}, {0, -1, tree},
+	} {
+		j, m := book("2027-01-05.txt", tree)
+		u, to, err := j.Nest(ref(m, c.line), c.by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(t, m, "2027-01-05.txt", c.want)
+		if got := ref(m, to.Index).Raw; got != to.Raw {
+			t.Errorf("line %d by %d: %q at %d, not %q", c.line, c.by, got, to.Index, to.Raw)
+		}
+		j.Undo(u)
+		want(t, m, "2027-01-05.txt", tree)
+	}
+	j, m := book("2027-01-05.txt", "* a\n\t- b\n* c\n") // a page that uses tabs goes on using them
+	j.Nest(ref(m, 2), 1)
+	want(t, m, "2027-01-05.txt", "* a\n\t- b\n\t* c\n")
+}
+
+func TestUnder(t *testing.T) {
+	for _, c := range []struct {
+		line, up int
+		want     string
+	}{
+		{0, 0, "• a\n  • b\n    – c\n  x d\n  • new\n\n• e\n"},
+		{2, 0, "• a\n  • b\n    – c\n      • new\n  x d\n\n• e\n"},
+		{2, 1, "• a\n  • b\n    – c\n    • new\n  x d\n\n• e\n"},
+		{2, 2, "• a\n  • b\n    – c\n  x d\n  • new\n\n• e\n"},
+		{2, 3, "• a\n  • b\n    – c\n  x d\n• new\n\n• e\n"},
+		{2, 9, "• a\n  • b\n    – c\n  x d\n• new\n\n• e\n"},
+		{5, 0, "• a\n  • b\n    – c\n  x d\n\n• e\n  • new\n"},
+	} {
+		j, m := book("2027-01-05.txt", tree)
+		_, last, err := j.Under(ref(m, c.line), c.up, NewLine(Task, "new"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(t, m, "2027-01-05.txt", c.want)
+		if got := ref(m, last.Index).Raw; got != last.Raw {
+			t.Errorf("line %d up %d: %q at %d", c.line, c.up, got, last.Index)
+		}
+	}
+	j, m := book("2027-01-05.txt", tree)
+	if _, _, err := j.Under(Ref{"2027-01-05.txt", 0, "• other"}, 0, NewLine(Task, "new")); err != ErrChanged {
+		t.Error(err)
+	}
+	want(t, m, "2027-01-05.txt", tree)
+}
+
+// What's under a line goes where it goes. What's done stays, and so does an event when the day turns.
+func TestTogether(t *testing.T) {
+	const page = "• a\n  • b\n  x c\n    – d\n  ○ e\n    ~ f\n• g\n"
+	j, m := book("2027-01-05.txt", page)
+	u, err := j.MoveTo(ref(m, 0), "2027-01-07")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want(t, m, "2027-01-05.txt", "• b\nplain\n* a\n")
+	want(t, m, "2027-01-05.txt", "> a\n  > b\n  x c\n    > d\n  > e\n    > f\n• g\n")
+	want(t, m, "2027-01-07.txt", "• a\n  • b\n  – d\n  ○ e\n    ~ f\n")
 	j.Undo(u)
-	want(t, m, "2027-01-05.txt", "* a\nplain\n• b\n")
+	want(t, m, "2027-01-05.txt", page)
+	u, _ = j.MoveTo(ref(m, 5), "2027-01-07") // on its own, it's under nothing there
+	want(t, m, "2027-01-07.txt", "~ f\n")
+	j.Undo(u)
+	u, _ = j.LetGo(ref(m, 0))
+	want(t, m, "2027-01-05.txt", "• g\n")
+	j.Undo(u)
+	j.Roll("2027-01-06")
+	want(t, m, "2027-01-05.txt", "> a\n  > b\n  x c\n    – d\n  ○ e\n    > f\n> g\n")
+	want(t, m, "2027-01-06.txt", "• a\n  • b\n  ~ f\n• g\n")
 }
 
 func TestProjectsNow(t *testing.T) {
@@ -552,7 +659,7 @@ func TestUndoBesideOthers(t *testing.T) {
 		{"tick", "• new\n• a\nx b\n", "• new\n• a\n• b\n", "• new\n• a\nx b\n",
 			func(j *Journal) (Undo, error) { return j.Toggle(at(j, 1)) }},
 		{"swap", "• b\n• a\nx c\n", "• a\n• b\nx c\n", "• b\n• a\nx c\n",
-			func(j *Journal) (Undo, error) { return j.Swap(at(j, 0), at(j, 1)) }},
+			func(j *Journal) (Undo, error) { u, _, err := j.Slide(at(j, 0), 1, all); return u, err }},
 		{"add", "x a\n• b\n• c\n• d\n", "x a\n• b\n• c\n", "x a\n• b\n• c\n• d\n",
 			func(j *Journal) (Undo, error) { return j.Add("2027-01-05", NewLine(Task, "d")) }},
 	} {
@@ -578,7 +685,7 @@ func TestUndoBesideOthers(t *testing.T) {
 func TestCarryAlone(t *testing.T) {
 	j, m := book("2027-01-03.txt", "• oscar\n", "2027-01-04.txt", "x papa\n  • seal kit\n• bay\n  – a note\n  • sweep\n    • corners\n")
 	j.Roll("2027-01-05")
-	want(t, m, "2027-01-05.txt", "• oscar\n• seal kit\n• bay\n  • sweep\n    • corners\n")
+	want(t, m, "2027-01-05.txt", "• oscar\n• seal kit\n• bay\n  – a note\n  • sweep\n    • corners\n")
 }
 
 // A chore another program already wrote down, on a day 9mm wasn't opened, doesn't come again.

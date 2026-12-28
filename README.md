@@ -60,8 +60,12 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 9mm --find tap               find a line
 ```
 
-Inside, `tab` turns the page, `ctrl+g` turns to a day, `ctrl+f` finds a line, and `?` shows the keys. On the scrap sheet
-you can type anywhere, and nothing moves unless you move it. `ctrl+c` closes it. There's nothing to save.
+Inside, plain words are a task, `o 2:00 dentist` is an event or a meeting, and `- it drips` is a note. `tab` starts a line
+under the last one, or under one you've picked with the arrows, `enter` starts the next one beside it, and `shift+tab`
+comes back out. `ctrl+n` turns the page, `ctrl+g` turns to a day, `ctrl+f` finds a line, and `?` shows the rest.
+
+On the scrap sheet you can type anywhere, and nothing moves unless you move it. `esc` goes back to today. `ctrl+c` closes
+9mm. There's nothing to save.
 
 In your shell's startup file, `9mm --today` prints the page in each new window. For tmux,
 `set -g status-right '#(9mm --left)'` keeps what's left today in the status bar.

@@ -411,7 +411,7 @@ func list(found []journal.Found, out io.Writer) {
 		if f.Date == "" {
 			fmt.Fprintln(out, "  "+f.Line.Text)
 		} else {
-			fmt.Fprintln(out, "  "+strings.TrimSpace(journal.Clean(f.Line.Raw)))
+			fmt.Fprintln(out, "  "+strings.TrimRight(journal.Clean(f.Line.Raw), " "))
 		}
 	}
 }

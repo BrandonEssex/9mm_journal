@@ -381,27 +381,7 @@ func (j *Journal) turn(r Ref, next map[rune]rune) (Undo, error) {
 	})
 }
 
-// Swap puts two lines of a day in each other's place.
-func (j *Journal) Swap(a, b Ref) (Undo, error) {
-	return j.do(func(t *tx) error {
-		ls, err := t.lines(a.File)
-		if err != nil {
-			return err
-		}
-		i, err := find(ls, a)
-		if err != nil {
-			return err
-		}
-		k, err := find(ls, b)
-		if err != nil || a.File != b.File {
-			return ErrChanged
-		}
-		ls[i], ls[k] = ls[k], ls[i]
-		return t.putLines(a.File, ls)
-	})
-}
-
-// MoveTo sends a line to another day and leaves a > behind.
+// MoveTo sends a line to another day, with what's still going on under it, and leaves a > behind.
 func (j *Journal) MoveTo(r Ref, date string) (Undo, error) {
 	return j.do(func(t *tx) error {
 		if r.File == dayFile(date) {
@@ -415,19 +395,16 @@ func (j *Journal) MoveTo(r Ref, date string) (Undo, error) {
 		if err != nil {
 			return err
 		}
-		switch ls[i].Mark {
-		case Task, Waiting, Event, Note:
-		default:
+		if !ls[i].goes() {
 			return errors.New("only an open task, an event or a note can move")
 		}
 		to, err := t.lines(dayFile(date))
 		if err != nil {
 			return err
 		}
-		if err := t.putLines(dayFile(date), append(to, NewLine(ls[i].Mark, ls[i].Text))); err != nil {
+		if err := t.putLines(dayFile(date), append(to, leave(ls, i)...)); err != nil {
 			return err
 		}
-		ls[i] = ls[i].Set(Moved, ls[i].Text)
 		return t.putLines(r.File, ls)
 	})
 }
@@ -496,8 +473,16 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 				continue
 			}
 			hit := false
-			came := make([]bool, len(ls)) // on this page
+			pre := map[int]string{} // where the ones that came start on the new page
 			for i, l := range ls {
+				if l.Mark == Note { // one about a task goes where the task goes
+					if _, ok := pre[parent(ls, i)]; ok {
+						pre[i] = under(ls, pre, i)
+						come = append(come, l.Set(l.Mark, l.Text).from(pre[i]))
+						ls[i] = l.Set(Moved, l.Text)
+					}
+					continue
+				}
 				if !l.Open() {
 					continue
 				}
@@ -505,11 +490,8 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 				if have[string(l.Mark)+l.Text] > 0 {
 					have[string(l.Mark)+l.Text]--
 				} else {
-					if !under(ls, came, i) {
-						l.Pre = ""
-					}
-					came[i] = true
-					come = append(come, l.Set(l.Mark, l.Text))
+					pre[i] = under(ls, pre, i)
+					come = append(come, l.Set(l.Mark, l.Text).from(pre[i]))
 				}
 				ls[i] = l.Set(Moved, l.Text)
 				n++
@@ -550,20 +532,6 @@ func (j *Journal) roll(today string) (int, Undo, error) {
 		return nil
 	})
 	return n, u, err
-}
-
-// under says a task sits below another one that came along. If not, there's nothing on the new page to indent it from.
-func under(ls []Line, came []bool, i int) bool {
-	in := len(ls[i].Pre)
-	for k := i - 1; k >= 0 && in > 0; k-- {
-		if n := len(ls[k].Pre); n < in && ls[k].Mark != Plain {
-			if came[k] {
-				return true
-			}
-			in = n
-		}
-	}
-	return false
 }
 
 // Moves counts how many days in a row a task has been moved on to reach this date, since it was last kept.
@@ -611,8 +579,8 @@ func Week(date string) []string {
 	return out
 }
 
-// LetGo takes a line off its page. If it's a task that came from an earlier page, its words go in .letgo, so it can
-// still be found there.
+// LetGo takes a line off its page, with what's under it. The words of what came from an earlier page go in .letgo, so
+// they can still be found there.
 func (j *Journal) LetGo(r Ref) (Undo, error) {
 	days, err := j.Days()
 	if err != nil {
@@ -627,22 +595,34 @@ func (j *Journal) LetGo(r Ref) (Undo, error) {
 		if err != nil {
 			return err
 		}
-		l := ls[i]
-		if err := t.putLines(r.File, append(ls[:i:i], ls[i+1:]...)); err != nil || l.Mark != Task {
+		off := ls[i:end(ls, i)]
+		if err := t.putLines(r.File, slices.Concat(ls[:i], ls[i+len(off):])); err != nil {
 			return err
 		}
-		for _, d := range days {
-			if dayFile(d) >= r.File {
-				break
-			}
-			for _, x := range j.old(d) {
-				if x.Gone() && x.Text == l.Text {
-					return t.jot(letGoFile, strings.TrimSuffix(r.File, ".txt"), l.Text)
+		for _, l := range off {
+			if l.Mark == Task && j.cameFrom(days, r.File, l.Text) {
+				if err := t.jot(letGoFile, strings.TrimSuffix(r.File, ".txt"), l.Text); err != nil {
+					return err
 				}
 			}
 		}
 		return nil
 	})
+}
+
+// cameFrom says a page before this one has these words marked as moved.
+func (j *Journal) cameFrom(days []string, file, text string) bool {
+	for _, d := range days {
+		if dayFile(d) >= file {
+			break
+		}
+		for _, x := range j.old(d) {
+			if x.Gone() && x.Text == text {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // jot adds a date and some words to one of the small files 9mm keeps for itself.

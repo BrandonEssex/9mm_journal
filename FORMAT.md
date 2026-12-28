@@ -31,7 +31,7 @@ One line for each thing. A line is some spaces, a mark, one space, and words.
 | `–` U+2013 | note | `-` |
 | `~` | a task that waits on someone | |
 
-- Write the marks in the first column. A line that was indented keeps its indent.
+- A line goes in the first column, or under another one, indented. See [below](#a-line-under-another).
 - The order of the lines is the order on the page, and anyone may change it.
 - A line with no mark is plain text. Keep it as it is, blank lines too.
 - Don't rewrite lines you didn't change, not even `*` to `•`.
@@ -40,6 +40,22 @@ One line for each thing. A line is some spaces, a mark, one space, and words.
 - When the last words leave a page, delete the file.
 
 What's on the screen can look different. 9mm draws a task as a round, but the file says `•`.
+
+## A line under another
+
+```
+• plan the kitchen
+  • measure
+    – the wall isn't square
+  ○ 2:00 plumber
+• milk
+```
+
+- A line is under the nearest one above it that has a mark and starts further left. A line with no mark has nothing under
+  it.
+- 9mm goes in by two spaces, or level with what's there already. Any indent is read, and a tab counts as four.
+- What's under a line is moved, sent to another day and deleted with it.
+- Ticking a line off changes only that line.
 
 ## Projects
 
@@ -60,7 +76,14 @@ save.
 In that order, stopping halfway leaves the task twice and never loses it.
 
 When a new day is first opened, every `•` on an earlier day moves to it. They go above what's already there, oldest
-first. An indented task whose parent didn't move loses its indent. A `~` moves the same way and is still a `~`. A task that is already open on the new day with the same words isn't written again, so doing this twice is safe.
+first. A `~` moves the same way and is still a `~`. A task that is already open on the new day with the same words isn't
+written again, so doing this twice is safe.
+
+A `–` right under a task that moves goes with it, and its old line is marked `>` too. What's done stays, and so do events.
+A line keeps its place under one that moved. If the one it was under stays, it goes under the next one out that moved, or
+in the first column.
+
+A line that's sent to a day takes along everything under it that isn't done: tasks, events and notes.
 
 The same goes for a task written on an older page later on: 9mm moves it as soon as it's written.
 
