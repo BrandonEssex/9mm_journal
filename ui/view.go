@@ -366,9 +366,14 @@ func (m *Model) foot(w int) []string {
 	case m.edit != nil:
 		keys = "enter save   esc leave it as it was"
 	case m.nest != nil:
-		keys = "enter save   tab further in   shift+tab back out   esc stop"
+		keys = "enter save   tab in   shift+tab back out   esc cancel"
 	case m.sel >= 0:
 		keys = "space done  > tomorrow  ^g day  tab under  shift+↑ move  enter edit  ^d delete"
+		if width(keys) > w-2 || strings.HasPrefix(m.tab, "+") { // lines keep the order of their days on a project's page
+			keys = "space done  tab under  > tomorrow  enter edit  ^d delete"
+		}
+	case m.date != m.day:
+		keys = "esc back to today   " + keys
 	}
 	if m.nest != nil {
 		return []string{"", note, " " + paint(dim, fit(keys, w-2))}

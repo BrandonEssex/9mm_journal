@@ -50,7 +50,12 @@ see("▯", not_=("▬▸",))
 assert page() == "x fix the tap +kitchen\n– it drips\n", page()
 p.write("\x1a")  # ctrl+z
 see("▬▸ fix the tap")
-p.write("\t")
+p.write("\x1b[B\tbuy a washer\r")  # past the note, tab goes under it
+see("     ▬▸ buy a washer", "shift+tab")
+p.write("\x1b[Zcall Sam\r\x1b")  # shift+tab
+see("\n   ▬▸ call Sam")
+assert page() == "• fix the tap +kitchen\n– it drips\n  • buy a washer\n• call Sam\n", page()
+p.write("\x0e")  # ctrl+n
 see("shift+arrows")
 p.write("tile")
 see("tile")

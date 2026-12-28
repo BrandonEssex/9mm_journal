@@ -597,6 +597,53 @@ func TestShift(t *testing.T) {
 	check(t, f, day, "• a\n• b\n  – c\n• d\n")
 }
 
+// The pick is on a line, not on a row, whatever another program does to the page.
+func TestPickStays(t *testing.T) {
+	m, f, _ := start(day, "• a\n• b\n• c\n")
+	press(m, "<up>")
+	f.Files[day] = []byte("• new\n• a\n• b\n• c\n")
+	press(m, " ")
+	check(t, f, day, "• new\n• a\n• b\nx c\n")
+	press(m, "<shift+up><ctrl+z> ")
+	check(t, f, day, "• new\n• a\n• b\n• c\n")
+	f.Files[day] = []byte("• a\n• b\n") // the picked line is gone, so nothing happens to another
+	press(m, "<ctrl+d>")
+	check(t, f, day, "• a\n• b\n")
+	if m.picked() != nil || !strings.Contains(m.msg, "somewhere else") {
+		t.Error(m.picked(), m.msg)
+	}
+}
+
+// A half typed line keeps its place while another page is open.
+func TestNestedAway(t *testing.T) {
+	for _, keys := range []string{"<ctrl+n><ctrl+p>", "<ctrl+f>b<esc>", "<ctrl+g><esc>", "<ctrl+z>"} {
+		m, f, _ := start(day, "• a\n• b\n")
+		press(m, "<up><up> <tab>drip"+keys+"s<enter>")
+		if s := string(f.Files[day]); !strings.HasSuffix(s, " a\n  • drips\n• b\n") {
+			t.Errorf("%s: %q", keys, s)
+		}
+	}
+	m, f, _ := start(day, "• a\n• b\n")
+	press(m, "<tab>drip<ctrl+g>thu<enter>s<enter>") // it was finished there instead
+	check(t, f, "2027-01-07.txt", "• drips\n")
+	press(m, "<esc>")
+	press(m, "c<enter>")
+	check(t, f, day, "• a\n• b\n• c\n")
+}
+
+func TestPasteOutline(t *testing.T) {
+	m, f, _ := start(day, "• a\n• b\n")
+	m.Press(Key{Text: "one\n\t- two\n\t\tthree\nfour\n    five", Paste: true})
+	check(t, f, day, "• a\n• b\n• one\n  – two\n    • three\n• four\n  • five\n")
+	press(m, "<ctrl+z><up><up><tab>")
+	m.Press(Key{Text: "one\n  two\nthree\n", Paste: true})
+	press(m, "four<enter>")
+	check(t, f, day, "• a\n  • one\n    • two\n  • three\n  • four\n• b\n")
+	m, f, _ = start()
+	press(m, "<ctrl+n><tab>shopping<enter><tab>tape<enter>o 2:00 store<enter><ctrl+t>") // from under the last line
+	check(t, f, day, "• shopping\n  • tape\n  ○ 2:00 store\n")
+}
+
 // On a project's page, and on the week, tab needs to know which line.
 func TestNestedElsewhere(t *testing.T) {
 	m, f, _ := start("2027-01-04.txt", "x tap +kitchen\n", day, "• sink +kitchen\n• milk\n")

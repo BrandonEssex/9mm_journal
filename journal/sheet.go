@@ -201,7 +201,7 @@ func (p Piece) Covers(x, y int) bool {
 	return false
 }
 
-// Lines are a scrap's words, a row at a time from the top.
+// Lines are a scrap's words, a row at a time from the top, each with the space it has in front inside the scrap.
 func (s *Sheet) Lines(p Piece) []string {
 	var ys []int
 	for y := range p {
@@ -209,11 +209,19 @@ func (s *Sheet) Lines(p Piece) []string {
 	}
 	sort.Ints(ys)
 	var out []string
+	left := -1
+	for _, y := range ys {
+		for _, c := range p[y] {
+			if left < 0 || c.from < left {
+				left = c.from
+			}
+		}
+	}
 	for _, y := range ys {
 		cs := append([]chunk{}, p[y]...)
 		sort.Slice(cs, func(a, b int) bool { return cs[a].from < cs[b].from })
 		for _, c := range cs {
-			out = append(out, string(s.Rows[y][c.from:c.to]))
+			out = append(out, strings.Repeat(" ", c.from-left)+string(s.Rows[y][c.from:c.to]))
 		}
 	}
 	return out

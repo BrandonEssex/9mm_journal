@@ -7,6 +7,7 @@ New:
 - **Lines under lines:** `tab` starts a line under the last one, or under the one you've picked. `enter` starts the next one beside it, and `shift+tab` comes back out.
 - `shift+→` puts the picked line under the one before it, and `shift+←` takes it back out.
 - What's under a line goes with it when you move it, send it to another day or delete it. A note under a task follows it to the next day.
+- A pasted or piped list keeps its indent, and so does a scrap sent to today with `ctrl+t`.
 - `esc` goes back to today from any page.
 
 Changed:
@@ -15,6 +16,10 @@ Changed:
 - `?` starts with how to write a task, an event and a note, whichever page you're on.
 - On the scrap sheet, `tab` goes in to the next stop, and `enter` comes back to it.
 - `9mm --week` keeps the indent.
+
+Fixed:
+
+- When another program adds a line to the page, or a move is undone, the same line is still the one picked.
 
 ## v0.2.0
 

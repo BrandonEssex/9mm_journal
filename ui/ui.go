@@ -66,12 +66,14 @@ type Model struct {
 	date     string // the day on the today tab, or one in the week on the week tab
 	was      place  // what was open before find
 	items    []item
-	sel      int // -1 when nothing is picked
+	sel      int  // -1 when nothing is picked
+	lost     bool // the picked line wasn't on the page any more
 	top      int
 	ask      *item // a task that has moved too often
 	asked    int   // how many times
 
 	follow *spot // where the picked line went
+	kept   *nest // the same, while something else is open
 	nest   *nest // where the line being typed goes, if it isn't the end of the page
 
 	going bool // a day is being typed, to turn to or to send the picked line to
@@ -166,7 +168,7 @@ func (m *Model) Tick() {
 	if len(m.input) == 0 && m.edit == nil {
 		m.newDay()
 	}
-	m.refresh()
+	m.elsewhere()
 }
 
 func (m *Model) refresh() {
@@ -227,11 +229,17 @@ func (m *Model) refresh() {
 	if m.sel >= len(m.items) {
 		m.sel = len(m.items) - 1
 	}
-	if picked != nil && m.sel >= 0 && m.items[m.sel].ref != picked.ref {
+	m.lost = false
+	if picked != nil && (m.sel < 0 || m.items[m.sel].ref != picked.ref) {
+		at := -1
 		for i, it := range m.items {
-			if it.head == "" && it.ref == picked.ref {
-				m.sel = i
+			if it.head == "" && it.ref.File == picked.ref.File && it.ref.Raw == picked.ref.Raw &&
+				(at < 0 || gap(it.ref, picked.ref) < gap(m.items[at].ref, picked.ref)) {
+				at = i
 			}
+		}
+		if m.lost = at < 0; !m.lost {
+			m.sel = at
 		}
 	}
 	if m.sel >= 0 && m.items[m.sel].head != "" {
@@ -245,13 +253,42 @@ func (m *Model) refresh() {
 	}
 }
 
+func gap(a, b journal.Ref) int { return max(a.Index-b.Index, b.Index-a.Index) }
+
+// elsewhere takes in what was changed outside. If that was the picked line, nothing is picked now.
+func (m *Model) elsewhere() bool {
+	m.refresh()
+	if !m.lost || m.edit != nil || m.nest != nil {
+		return false
+	}
+	m.sel = -1
+	return len(m.input) == 0
+}
+
 // nestle finds the place for a nested line again, because the page may have changed.
 func (m *Model) nestle() {
+	if m.nest == nil && m.kept != nil && len(m.input) > 0 && !m.going && m.tab != find && m.edit == nil {
+		m.nest = m.kept // back where it was being typed
+		if m.nestle(); m.nest != nil {
+			m.kept = nil
+		}
+		return
+	}
 	n := m.nest
 	if n == nil {
 		return
 	}
 	at, pre, deep, err := m.J.Place(n.ref, n.up)
+	if err != nil { // it may only have been ticked, or moved in or out
+		text := journal.ParseLine(n.ref.Raw).Text
+		for _, it := range m.items {
+			if it.head == "" && it.ref.File == n.ref.File && it.line.Text == text && !it.line.Gone() {
+				n.ref = it.ref
+				at, pre, deep, err = m.J.Place(n.ref, n.up)
+				break
+			}
+		}
+	}
 	if err != nil || n.up > deep && m.tab == today && !m.after(n.ref.File, at) {
 		m.nest = nil // it's gone, or this is the end of the page, where lines go anyway
 		return
@@ -399,8 +436,16 @@ func (m *Model) turn(by int) {
 	}
 }
 
+// aways puts the place of a half typed line away until its page is open again.
+func (m *Model) aways() *nest {
+	if m.nest != nil && len(m.input) > 0 {
+		m.kept = m.nest
+	}
+	return nil
+}
+
 func (m *Model) goTo(tab string) {
-	m.tab, m.sel, m.top, m.held, m.run, m.nest = tab, -1, 0, nil, "", nil
+	m.tab, m.sel, m.top, m.held, m.run, m.nest = tab, -1, 0, nil, "", m.aways()
 	m.date = m.day
 	m.items = nil
 }
@@ -419,7 +464,10 @@ func (m *Model) Press(k Key) {
 	if len(m.input) == 0 && m.edit == nil {
 		m.newDay()
 	}
-	m.refresh()
+	if m.elsewhere() {
+		m.msg = "That changed somewhere else, so nothing was done."
+		return
+	}
 	if m.msg != "" && m.tab == scrap {
 		return // the sheet couldn't be read, so don't write on it
 	}
@@ -429,11 +477,12 @@ func (m *Model) Press(k Key) {
 	case m.tab == find:
 		m.pressFind(k)
 	case k.Name == "ctrl+g" && m.edit == nil:
-		m.nest = nil
+		m.nest = m.aways()
 		m.aside(nil)
 		m.going, m.run, m.held = true, "", nil
 	case k.Name == "ctrl+f" && m.edit == nil:
 		was := place{m.tab, m.date}
+		m.nest = m.aways()
 		m.aside(nil)
 		m.goTo(find)
 		m.was = was
@@ -455,7 +504,10 @@ func (m *Model) Press(k Key) {
 
 // back takes the last act off one pile, turns it around and puts it on the other.
 func (m *Model) back(from, to *[]journal.Undo, none string) {
-	m.held, m.run, m.nest = nil, "", nil
+	m.held, m.run = nil, ""
+	if len(m.input) == 0 {
+		m.nest = nil
+	}
 	if len(*from) == 0 {
 		m.msg = none
 		return
@@ -719,6 +771,9 @@ func (m *Model) leave(k Key) {
 	m.nest = nil
 	switch k.Name {
 	case "enter", "esc":
+		if m.sel < 0 && row < len(m.items) {
+			m.sel = row - 1 // in the middle of a page, stay there
+		}
 	case "up":
 		m.sel = row - 1
 	case "down":
@@ -750,11 +805,12 @@ func (m *Model) typing(k Key) {
 		// A pasted block is a line each. The last one stays in the box if it has no line end.
 		lines[0] = string(m.input[:m.cur]) + lines[0]
 		tail := string(m.input[m.cur:])
-		var add []journal.Line
-		for _, s := range lines[:len(lines)-1] {
-			if l, ok := journal.Copied(s); ok {
-				add = append(add, m.mine(l))
-			}
+		if s := lines[len(lines)-1]; strings.TrimSpace(tail) == "" && strings.TrimLeft(s, " \t") != s {
+			lines = append(lines, "") // it's an outline, so the last one needs its place on the page too
+		}
+		add := journal.Outline(lines[:len(lines)-1], journal.Copied)
+		for i := range add {
+			add[i] = m.mine(add[i])
 		}
 		if len(add) > 0 && !m.write(add...) {
 			return
@@ -764,7 +820,7 @@ func (m *Model) typing(k Key) {
 	case "enter":
 		m.commit()
 	case "esc":
-		m.input, m.cur, m.edit, m.nest = nil, 0, nil, nil
+		m.input, m.cur, m.edit, m.nest, m.kept = nil, 0, nil, nil, nil
 	case "left":
 		m.cur = max(m.cur-1, 0)
 	case "right":
@@ -873,7 +929,7 @@ func (m *Model) commit() {
 			m.msg = "On today's page: " + l.Text
 		}
 	}
-	m.input, m.cur, m.edit = nil, 0, nil
+	m.input, m.cur, m.edit, m.kept = nil, 0, nil, nil
 }
 
 // on is the scrap under the cursor, or the one it has just typed the end of.
@@ -966,7 +1022,7 @@ func (m *Model) pressSheet(k Key) {
 		m.held = to
 	case "ctrl+d":
 		if p := m.on(); p != nil {
-			line := journal.Line{Text: strings.Join(m.sheet.Lines(p), " ")}
+			line := journal.Line{Text: strings.Join(strings.Fields(strings.Join(m.sheet.Lines(p), " ")), " ")}
 			m.sheet.Remove(p)
 			if save(""); m.msg == "" {
 				m.gone("Deleted.", line)
@@ -974,16 +1030,14 @@ func (m *Model) pressSheet(k Key) {
 		}
 	case "ctrl+t":
 		p := m.on()
+		if p == nil && m.cy > 0 { // Enter leaves the cursor under the last line
+			p = m.sheet.PieceAt(m.cx, m.cy-1)
+		}
 		if p == nil {
 			m.msg = "Put the cursor on some words to send them to today."
 			return
 		}
-		var add []journal.Line
-		for _, s := range m.sheet.Lines(p) {
-			if l, ok := journal.Typed(s); ok {
-				add = append(add, l)
-			}
-		}
+		add := journal.Outline(m.sheet.Lines(p), journal.Typed)
 		m.sheet.Remove(p)
 		if !m.did(m.J.Lift(m.day, add, m.sheetWas, m.sheet)) {
 			m.sheet = nil

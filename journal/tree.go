@@ -104,6 +104,25 @@ func (j *Journal) Below(r Ref) int {
 	return n
 }
 
+// Outline reads a list, each row with Typed or Copied, and keeps what's under what.
+func Outline(rows []string, read func(string) (Line, bool)) []Line {
+	var out []Line
+	var in []int // where each line above that this one could be under starts
+	for _, s := range rows {
+		l, ok := read(s)
+		if !ok {
+			continue
+		}
+		at := ParseLine(s).in()
+		for len(in) > 0 && in[len(in)-1] >= at {
+			in = in[:len(in)-1]
+		}
+		out = append(out, l.from(strings.Repeat(step, len(in))))
+		in = append(in, at)
+	}
+	return out
+}
+
 // Under writes lines under another one, after what's there already. With up at 1 they go beside it instead, with 2
 // beside the one it's under, and so on. It answers with the last line written.
 func (j *Journal) Under(r Ref, up int, add ...Line) (u Undo, last Ref, err error) {
@@ -111,7 +130,7 @@ func (j *Journal) Under(r Ref, up int, add ...Line) (u Undo, last Ref, err error
 		at, pre := place(ls, i, up)
 		put := make([]Line, len(add))
 		for k, l := range add {
-			put[k] = l.from(pre)
+			put[k] = l.from(pre + l.Pre)
 			last = Ref{r.File, at + k, put[k].Raw}
 		}
 		return slices.Concat(ls[:at], put, ls[at:]), nil

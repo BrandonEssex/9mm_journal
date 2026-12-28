@@ -268,17 +268,16 @@ flags:
 		return fmt.Errorf("the journal needs a terminal to open in (9mm --today prints the page)")
 	}
 	// Something was piped in: a line each.
-	var add []journal.Line
+	var rows []string
 	sc := bufio.NewScanner(in)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
-		if l, ok := journal.Copied(sc.Text()); ok {
-			add = append(add, l)
-		}
+		rows = append(rows, sc.Text())
 	}
 	if err := sc.Err(); err != nil {
 		return err
 	}
+	add := journal.Outline(rows, journal.Copied)
 	if len(add) == 0 {
 		return nil
 	}
