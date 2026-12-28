@@ -125,7 +125,6 @@ struct Page: View {
 struct Row: View {
     @Bindable var book: Book
     let line: Line
-    @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -134,20 +133,8 @@ struct Row: View {
             }
             .accessibilityLabel(line.mark == .done ? "Not done" : line.mark.name)
             if book.editing == line.ref {
-                TextField("", text: $book.words)
-                    .focused($typing)
-                    .submitLabel(.next)
-                    .onSubmit { book.next() }
-                    .frame(minHeight: 53)
-                    .accessibilityLabel("The line")
-                    .accessibilityIdentifier("line")
-                    .task {
-                        // Return on the line before lets go of the keyboard a moment later, so ask for it again
-                        for _ in 0..<4 {
-                            typing = true
-                            try? await Task.sleep(for: .milliseconds(80))
-                        }
-                    }
+                Field(text: $book.words, name: "The line", id: "line") { book.next() }
+                    .frame(maxWidth: .infinity, minHeight: 53)
             } else {
                 Button { book.pick(line) } label: {
                     Text(colored(line.text))

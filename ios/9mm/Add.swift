@@ -4,7 +4,6 @@ import SwiftUI
 struct Add: View {
     let book: Book
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var typing: Bool
     @State private var words = ""
     /// Picked by hand. Until then the words decide: 3pm dentist is an event.
     @State private var mark: Mark?
@@ -20,13 +19,7 @@ struct Add: View {
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             }
             HStack(spacing: 12) {
-                TextField("Fix the tap, or 3pm dentist", text: $words)
-                    .font(.title3)
-                    .focused($typing)
-                    .submitLabel(.send)
-                    .onSubmit(save)
-                    .accessibilityLabel("The line")
-                    .accessibilityIdentifier("new")
+                Field(text: $words, name: "The line", id: "new", hint: "Fix the tap, or 3pm dentist", style: .title3, key: .send, entered: save)
                     .frame(minHeight: 44)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.act).frame(height: 2) }
                 Button(action: save) {
@@ -73,8 +66,7 @@ struct Add: View {
         .presentationBackground(Color.paper)
         .onAppear {
             date = book.tab == .today ? book.date : book.today
-            typing = true
-        }
+            }
     }
 
     private var roots: [Line] { book.day.lines.filter { $0.depth == 0 && $0.mark != .plain && $0.mark != .done } }
@@ -88,7 +80,6 @@ struct Add: View {
             // the lines may have moved down, so the one it goes under is found again
             under = parent.flatMap { p in book.day.lines.first { $0.text == p.text && $0.mark == p.mark && $0.depth == 0 }?.ref }
         }
-        typing = true
     }
 
     private func chips(@ViewBuilder _ content: () -> some View) -> some View {

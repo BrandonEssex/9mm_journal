@@ -114,6 +114,7 @@ final class UITests: XCTestCase {
         app.buttons["Add a line"].tap()
         let field = app.textFields["new"]
         XCTAssert(field.waitForExistence(timeout: 5))
+        write("sweep the garage\n", in: field) // Return adds it, and the keyboard stays for the next one
         write("buy a washer", in: field)
         XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY)
         picture("4 add")
@@ -121,6 +122,7 @@ final class UITests: XCTestCase {
         app.buttons["Add"].firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
         XCTAssert(line("buy a washer").waitForExistence(timeout: 5))
+        XCTAssert(line("sweep the garage").exists)
         XCTAssertGreaterThan(line("buy a washer").frame.minX, app.buttons["return the library books"].frame.minX)
         picture("5 added")
     }
