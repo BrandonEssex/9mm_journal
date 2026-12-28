@@ -1,27 +1,27 @@
 class Ninemm < Formula
   desc "Bullet journal on scrap paper, for the terminal"
   homepage "https://bessex.dev/9mm"
-  version "0.2.0"
+  version "0.3.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.2.0/9mm_darwin_arm64.tar.gz"
-      sha256 "79815af745dfa1982cf7c9a1a56d4e06c8afb7c8f37344cd5f57a8d9322f45b2"
+      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.3.0/9mm_darwin_arm64.tar.gz"
+      sha256 "b6d8ee849c24c18356c08de69a30e1084b201f6af5f8968b49066279827135e6"
     end
     on_intel do
-      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.2.0/9mm_darwin_amd64.tar.gz"
-      sha256 "f2179eb88f4ff8c6fad67a87764917a16919606c8e1086f78981ccb9c0e5f864"
+      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.3.0/9mm_darwin_amd64.tar.gz"
+      sha256 "32e88e6d0190d6f087601c94889c73aff15d54cb16492d841653253784f06ad0"
     end
   end
   on_linux do
     on_arm do
-      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.2.0/9mm_linux_arm64.tar.gz"
-      sha256 "af2402f4d47a9312edb798efe316b911a41f6f2100438b49be415918cede111a"
+      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.3.0/9mm_linux_arm64.tar.gz"
+      sha256 "136cee244f41cff3a7054b5943f0256a529c99b63fe4d76a6981a3f4a7478c42"
     end
     on_intel do
-      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.2.0/9mm_linux_amd64.tar.gz"
-      sha256 "d5552f6bb1d58952343f986a8ddc243057410c9bef64a24f72f4d87e9efe064f"
+      url "https://github.com/BrandonEssex/9mm_journal/releases/download/v0.3.0/9mm_linux_amd64.tar.gz"
+      sha256 "b680de3ab55ba6dcc3ce99ec123537f26003a7a26e04d718fc2d8f9e6671220d"
     end
   end
 
