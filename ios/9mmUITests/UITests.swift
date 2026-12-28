@@ -223,7 +223,9 @@ final class UITests: XCTestCase {
         app.buttons["Add a line"].tap()
         XCTAssert(new.waitForExistence(timeout: 5))
         write("feed the cat", in: new)
-        app.staticTexts["Add a line"].firstMatch.swipeDown(velocity: .fast)
+        app.staticTexts["Add a line"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        picture("I pulled down")
         XCTAssert(line("feed the cat").waitForExistence(timeout: 5))
 
         let books = app.buttons["return the library books"], dentist = app.buttons["2:00 dentist"]

@@ -51,7 +51,7 @@ struct Page: View {
                             }
                             Button("Delete", systemImage: "trash") { book.drop(row.line) }.tint(Color.bad)
                         }
-                        .contextMenu { menu(row.line) }
+                        .contextMenu { if row.line.ref != book.editing { menu(row.line) } } // holding the words is for pasting then
                 }
                 Group {
                     if book.fresh, book.editing == nil { Welcome(book: book) } else if book.editing == nil { blank }
