@@ -64,7 +64,7 @@ final class UITests: XCTestCase {
         field.typeText("buy a washer")
         XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY)
         picture("4 add")
-        app.buttons["plan the kitchen +kitchen"].firstMatch.tap()
+        app.scrollViews.buttons["plan the kitchen +kitchen"].firstMatch.tap()
         app.buttons["Add"].firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
         XCTAssert(app.buttons["buy a washer"].waitForExistence(timeout: 5))

@@ -31,5 +31,11 @@ jobs:
       - if: always()
         run: xcrun xcresulttool export attachments --path ios/build/result --output-path ios/build/pictures || true
       - if: always()
-        uses: actions/upload-artifact@v4
-        with: {name: pictures, path: ios/build/pictures}
+        name: The pictures, small, as text
+        run: |
+          cd ios/build/pictures
+          for f in *.png; do
+            name=$(python3 -c "import json,sys;print(next(a['suggestedHumanReadableName'] for t in json.load(open('manifest.json')) for a in t['attachments'] if a['exportedFileName']==sys.argv[1]).split('_')[0])" "$f")
+            sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out /tmp/p.jpg > /dev/null
+            echo "PICTURE $name|$(base64 -i /tmp/p.jpg | tr -d '\n')"
+          done
