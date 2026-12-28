@@ -18,9 +18,8 @@ struct ScrapPage: View {
         GeometryReader { room in
             ScrollViewReader { scroll in
                 ScrollView([.horizontal, .vertical]) {
-                    ZStack(alignment: .topLeading) {
+                    Spread(size: CGSize(width: max(room.size.width, width), height: max(room.size.height, height))) {
                         Color.paper
-                            .frame(width: max(room.size.width, width), height: max(room.size.height, height))
                             .contentShape(.rect)
                             .onTapGesture { tapped($0) }
                             .accessibilityLabel("The scrap sheet")
@@ -29,7 +28,7 @@ struct ScrapPage: View {
                             Text("Tap anywhere and write. Drag the words to move them.")
                                 .foregroundStyle(Color.soft)
                                 .frame(width: max(room.size.width - 48, 0), alignment: .leading)
-                                .offset(x: 24, y: 24)
+                                .at(CGPoint(x: 24, y: 24))
                                 .allowsHitTesting(false)
                         }
                         ForEach(book.scraps, id: \.self) { s in
@@ -45,6 +44,10 @@ struct ScrapPage: View {
                         try? await Task.sleep(for: .milliseconds(400)) // the keyboard is up by then
                         withAnimation { scroll.scrollTo("field") }
                     }
+                }
+                .onChange(of: book.words) { // another row may have gone below the bar
+                    guard book.scribbling != nil else { return }
+                    Task { scroll.scrollTo("field") }
                 }
             }
         }
@@ -68,7 +71,8 @@ struct ScrapPage: View {
                         book.move(s, x: s.x + Int((g.translation.width / cell.width).rounded()), y: s.y + Int((g.translation.height / cell.height).rounded()))
                     }
             )
-            .offset(x: place(s.x, s.y).x + by.width, y: place(s.x, s.y).y + by.height)
+            .offset(by)
+            .at(place(s.x, s.y))
             .zIndex(by == .zero ? 0 : 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(s.text)
@@ -92,10 +96,10 @@ struct ScrapPage: View {
             .frame(width: 280, alignment: .leading)
             .padding(.horizontal, 6).padding(.vertical, 4)
             .background(Color.pick, in: .rect(cornerRadius: 8))
-            .id("field")
             .accessibilityLabel("The words")
             .accessibilityIdentifier("scrap")
-            .offset(x: place(at.x, at.y).x, y: place(at.x, at.y).y)
+            .id("field")
+            .at(place(at.x, at.y))
             .zIndex(2)
             .task {
                 for _ in 0..<4 {
@@ -128,4 +132,27 @@ struct PickedScrap: View {
         }
         .buttonStyle(Dim())
     }
+}
+
+/// Puts each view where it says, so the sheet can scroll to it.
+private struct Spread: Layout {
+    let size: CGSize
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for v in subviews {
+            guard let p = v[Spot.self] else {
+                v.place(at: bounds.origin, proposal: ProposedViewSize(size)) // the paper
+                continue
+            }
+            v.place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
+        }
+    }
+}
+
+private struct Spot: LayoutValueKey { static let defaultValue: CGPoint? = nil }
+
+private extension View {
+    func at(_ p: CGPoint) -> some View { layoutValue(key: Spot.self, value: p) }
 }
