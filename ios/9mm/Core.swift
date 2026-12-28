@@ -1,0 +1,103 @@
+import Foundation
+import Nine
+
+/// One line on a page, the way the journal finds it again.
+struct Ref: Codable, Hashable, Sendable {
+    var date: String
+    var at: Int
+    var raw: String
+}
+
+enum Mark: String, Codable, CaseIterable, Sendable {
+    case task, event, note, waiting, done, plain
+
+    /// The kinds a line can be given.
+    static let kinds: [Mark] = [.task, .event, .note, .waiting]
+
+    var name: String {
+        switch self {
+        case .task: "Task"
+        case .event: "Event"
+        case .note: "Note"
+        case .waiting: "Waiting"
+        case .done: "Done"
+        case .plain: "Text"
+        }
+    }
+}
+
+struct Line: Codable, Hashable, Sendable {
+    var ref: Ref
+    var depth: Int
+    var kids: Int
+    var mark: Mark
+    var text: String
+}
+
+struct Day: Codable, Hashable, Sendable {
+    var date: String
+    var lines: [Line]
+    var left: Int
+}
+
+/// A question for the journal. See phone/phone.go for what each one does.
+struct Ask: Encodable {
+    var `do`: String
+    var dir: String?
+    var base: String?
+    var date: String?
+    var today: String?
+    var ref: Ref?
+    var text: String?
+    var mark: Mark?
+    var by: Int?
+    var files: [String: String]?
+    var coming: [String]?
+}
+
+struct Answer: Decodable {
+    var error: String?
+    var days: [Day]?
+    var ref: Ref?
+    var text: String?
+    var undo: Bool
+    var files: [String: String]?
+}
+
+/// The journal itself, which is the same code as the terminal app. It's asked one thing at a time, from the main thread.
+@MainActor
+enum Core {
+    static func ask(_ ask: Ask) -> Answer {
+        guard let data = try? JSONEncoder().encode(ask), var text = String(data: data, encoding: .utf8) else {
+            return Answer(error: "That line couldn't be read.", undo: false)
+        }
+        return text.withUTF8 { bytes in
+            var c = bytes.map { CChar(bitPattern: $0) } + [0]
+            guard let out = NineCall(&c) else { return Answer(error: "The journal didn't answer.", undo: false) }
+            defer { NineFree(out) }
+            let answer = Data(bytes: out, count: strlen(out))
+            return (try? JSONDecoder().decode(Answer.self, from: answer))
+                ?? Answer(error: "The journal's answer couldn't be read.", undo: false)
+        }
+    }
+}
+
+/// Dates are the names of the pages: 2027-01-05.
+enum Dates {
+    private static let calendar = Calendar(identifier: .gregorian)
+
+    static func name(_ date: Date) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    static func date(_ name: String) -> Date {
+        let n = name.split(separator: "-").compactMap { Int($0) }
+        guard n.count == 3 else { return .now }
+        return calendar.date(from: DateComponents(year: n[0], month: n[1], day: n[2], hour: 12)) ?? .now
+    }
+
+    static func add(_ days: Int, to name: String) -> String {
+        Self.name(calendar.date(byAdding: .day, value: days, to: date(name)) ?? date(name))
+    }
+}

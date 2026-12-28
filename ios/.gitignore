@@ -1,0 +1,5 @@
+/build/
+/core/iphoneos/
+/core/iphonesimulator/
+/Local.xcconfig
+xcuserdata/

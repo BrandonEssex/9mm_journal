@@ -1,0 +1,71 @@
+import SwiftUI
+
+@main
+struct NineApp: App {
+    @State private var book = Book.start()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            Main(book: book)
+                .task { await watch() }
+        }
+        .onChange(of: phase) { _, now in
+            switch now {
+            case .active: Task { await book.wake() }
+            case .background:
+                book.stop()
+                let app = UIApplication.shared
+                var id = UIBackgroundTaskIdentifier.invalid
+                id = app.beginBackgroundTask { app.endBackgroundTask(id) }
+                Task {
+                    await book.join()
+                    app.endBackgroundTask(id)
+                }
+            default: break
+            }
+        }
+    }
+
+    /// Joins the pages again when iCloud says something in the folder changed.
+    private func watch() async {
+        let query = NSMetadataQuery()
+        query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
+        query.predicate = NSPredicate(format: "%K LIKE '*.txt'", NSMetadataItemFSNameKey)
+        query.start()
+        defer { query.stop() }
+        for await _ in NotificationCenter.default.notifications(named: .NSMetadataQueryDidUpdate).map({ _ in () }) {
+            await book.join()
+        }
+    }
+}
+
+extension Book {
+    /// The person's own pages, or with -demo made-up ones that are thrown away.
+    static func start() -> Book {
+        let files = FileManager.default
+        guard ProcessInfo.processInfo.arguments.contains("-demo") else {
+            return Book(pages: .applicationSupportDirectory.appending(path: "9mm"), shared: Shared())
+        }
+        let home = files.temporaryDirectory.appending(path: "demo-\(UUID().uuidString)")
+        let pages = home.appending(path: "pages"), mac = home.appending(path: "mac")
+        for d in [pages, mac] { try? files.createDirectory(at: d, withIntermediateDirectories: true) }
+        let today = Dates.name(.now)
+        let demo = """
+            • return the library books
+            • plan the kitchen +kitchen
+              • measure the counter
+              ○ 3:00 plumber
+                – ask about the drain
+              x pick a tile
+            ○ 2:00 dentist
+            ~ Sam: the spare keys
+            x send Ana the draft +newsletter
+
+            """
+        try? Data(demo.utf8).write(to: pages.appending(path: today + ".txt"))
+        // and one line that was written on the Mac
+        try? Data("• order the faucet +kitchen\n".utf8).write(to: mac.appending(path: Dates.add(1, to: today) + ".txt"))
+        return Book(pages: home, shared: Shared(folder: mac))
+    }
+}

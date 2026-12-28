@@ -1,0 +1,8 @@
+// The app's own name on Apple's side. To put it on a phone, make ios/Local.xcconfig with your own two lines:
+//
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   APP_ID = com.example.ninemm
+//
+// Local.xcconfig stays out of git.
+APP_ID = org.example.ninemm
+#include? "Local.xcconfig"

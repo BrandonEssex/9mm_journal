@@ -1,0 +1,35 @@
+# The iPhone app: built, and used in the simulator with made-up pages. The pictures it took are kept with the run.
+name: ios
+on:
+  push:
+    branches: [iphone]
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: xcodebuild -version && ios/build.sh sim
+      - name: What went into the app
+        run: |
+          app=$(find ios/build/sim -name 9mm.app -type d | head -1)
+          plutil -p "$app/Info.plist"
+      - name: Use it
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          phone=$(xcrun simctl list devices available | grep -E '^ +iPhone' | grep -v SE | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          xcrun simctl boot "$phone" || true
+          xcrun simctl bootstatus "$phone" -b > /dev/null
+          xcodebuild -project ios/9mm.xcodeproj -scheme 9mm -destination "id=$phone" -derivedDataPath ios/build/sim \
+            -resultBundlePath ios/build/result ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test 2>&1 | grep -E "error|Test Case|\*\*|failed|XCTAssert" || true
+          xcrun xcresulttool get test-results summary --path ios/build/result | tee /tmp/summary.json | head -60
+          grep -q '"result" : "Passed"' /tmp/summary.json
+      - if: always()
+        run: xcrun xcresulttool export attachments --path ios/build/result --output-path ios/build/pictures || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: pictures, path: ios/build/pictures}
