@@ -132,6 +132,48 @@ final class UITests: XCTestCase {
         picture("6 week")
     }
 
+    func testScrap() {
+        app.buttons["Scrap"].tap()
+        let stove = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'who can lift'")).firstMatch
+        XCTAssert(stove.waitForExistence(timeout: 20))
+        picture("8 scrap")
+        let was = stove.frame
+        stove.press(forDuration: 0.05, thenDragTo: app.otherElements["sheet"].exists ? app.otherElements["sheet"] : app.images.firstMatch)
+        XCTAssertNotEqual(stove.frame.minY, was.minY, "it moves")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.62)).tap() // puts down what was picked
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.62)).tap()
+        let field = app.descendants(matching: .any)["scrap"].firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5))
+        write("one story\n+newsletter", in: field)
+        checkInView(field, over: "Done")
+        picture("9 writing on it")
+        app.buttons["Done"].firstMatch.tap()
+        let new = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'one story'")).firstMatch
+        XCTAssert(new.waitForExistence(timeout: 5))
+        new.tap()
+        app.buttons["To today"].tap()
+        app.buttons["Today"].tap()
+        XCTAssert(line("one story").waitForExistence(timeout: 5))
+    }
+
+    func testFind() {
+        app.buttons["More"].tap()
+        app.buttons["Find a line"].tap()
+        XCTAssert(app.buttons["+kitchen"].waitForExistence(timeout: 20))
+        app.buttons["+kitchen"].tap()
+        let faucet = app.buttons.containing(NSPredicate(format: "label CONTAINS 'plan the kitchen'"))
+        XCTAssert(faucet.firstMatch.waitForExistence(timeout: 5))
+        picture("E find")
+        let field = app.textFields["find"]
+        field.tap()
+        app.buttons["Clear"].tap()
+        write("dentist", in: field)
+        let hit = app.scrollViews.buttons.containing(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch
+        XCTAssert(hit.waitForExistence(timeout: 5))
+        hit.tap()
+        XCTAssert(app.buttons["Send"].waitForExistence(timeout: 5), "the line is picked on its page")
+    }
+
     func testTree() {
         let kid = app.buttons["measure the counter"]
         XCTAssert(kid.waitForExistence(timeout: 20))

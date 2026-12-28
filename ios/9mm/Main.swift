@@ -20,7 +20,6 @@ extension Color {
 
 struct Main: View {
     @Bindable var book: Book
-    @State private var adding = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,13 +27,14 @@ struct Main: View {
             switch book.tab {
             case .today: Page(book: book)
             case .week: Week(book: book)
+            case .scrap: ScrapPage(book: book)
             }
         }
         .background(Color.paper)
         .foregroundStyle(Color.ink)
         .tint(Color.act)
         .safeAreaInset(edge: .bottom, spacing: 0) { foot }
-        .sheet(isPresented: $adding) { Add(book: book) }
+        .sheet(isPresented: $book.adding) { Add(book: book) }
     }
 
     /// While a line is being written this sits right on top of the keyboard, and the page ends above it.
@@ -49,10 +49,14 @@ struct Main: View {
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            if book.editing != nil {
+            if book.scribbling != nil {
+                Bar { Button { book.stop() } label: { BarLabel("Done", "checkmark", strong: true) }.buttonStyle(Dim()) }
+                    .frame(maxWidth: 120).frame(maxWidth: .infinity, alignment: .trailing)
+            } else if book.editing != nil {
                 Bar { Typing(book: book) }
             } else {
                 if let l = book.pickedLine, book.tab == .today { Bar { Picked(book: book, line: l) } }
+                if let s = book.pickedScrap, book.tab == .scrap { Bar { PickedScrap(book: book, scrap: s) } }
                 nav
             }
         }
@@ -66,13 +70,14 @@ struct Main: View {
             HStack(spacing: 0) {
                 tab("Today", "list.bullet", .today)
                 tab("Week", "calendar", .week)
+                tab("Scrap", "scribble", .scrap)
             }
             .padding(4)
             .background(.regularMaterial, in: .capsule)
             Spacer()
             Button {
                 book.stop()
-                adding = true
+                book.adding = true
             } label: {
                 Image(systemName: "plus")
                     .font(.title2.weight(.semibold))
@@ -87,13 +92,13 @@ struct Main: View {
 
     private func tab(_ name: String, _ icon: String, _ t: Book.Tab) -> some View {
         Button {
-            if t == .week { book.thisWeek() } else if book.tab != .today || book.date != book.today { book.show(book.today) }
+            if t == .week { book.thisWeek() } else if t == .scrap { book.tab = t } else if book.tab != .today || book.date != book.today { book.show(book.today) }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 20, weight: .medium)).frame(height: 24)
                 Text(name).font(.footnote)
             }
-            .frame(width: 88, height: 54)
+            .frame(width: 80, height: 54)
             .foregroundStyle(book.tab == t ? Color.act : Color.ink)
             .background(book.tab == t ? Color.paper : .clear, in: .capsule)
             .contentShape(.capsule)
@@ -108,6 +113,7 @@ struct Head: View {
 
     @State private var explaining = false
     @State private var choosing = false
+    @State private var finding = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -116,11 +122,14 @@ struct Head: View {
                 Text(big).font(.title.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 8)
-            button(book.tab == .today ? "The day before" : "The week before", "chevron.left") { book.turn(-1) }
-            button(book.tab == .today ? "The day after" : "The week after", "chevron.right") { book.turn(1) }
+            if book.tab != .scrap {
+                button(book.tab == .today ? "The day before" : "The week before", "chevron.left") { book.turn(-1) }
+                button(book.tab == .today ? "The day after" : "The week after", "chevron.right") { book.turn(1) }
+            }
             button("Undo", "arrow.uturn.backward") { book.undo() }.disabled(!book.canUndo)
             Menu {
                 Button("How it works", systemImage: "questionmark.circle") { explaining = true }
+                Button("Find a line", systemImage: "magnifyingglass") { finding = true }
                 Button("Go to a day", systemImage: "calendar") { choosing = true }
                 if book.isShared == false {
                     Section { Text("Only on this iPhone. Turn on iCloud Drive in Settings to keep a copy there.") }
@@ -132,6 +141,7 @@ struct Head: View {
         }
         .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
         .sheet(isPresented: $explaining) { Guide() }
+        .sheet(isPresented: $finding) { Find(book: book, words: "") }
         .sheet(isPresented: $choosing) { GoTo(book: book) }
     }
 
@@ -141,6 +151,7 @@ struct Head: View {
     }
 
     private var small: String {
+        if book.tab == .scrap { return "Stays where you put it" }
         if book.tab == .week {
             switch book.weekDate {
             case book.today: return "This week"
@@ -156,6 +167,7 @@ struct Head: View {
     }
 
     private var big: String {
+        if book.tab == .scrap { return "Scrap" }
         if book.tab == .week, let a = book.week.first, let b = book.week.last {
             let f = Date.FormatStyle.dateTime.month(.abbreviated).day()
             return "\(Dates.date(a.date).formatted(f)) to \(Dates.date(b.date).formatted(f))"

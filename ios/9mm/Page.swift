@@ -29,6 +29,8 @@ func colored(_ text: String) -> AttributedString {
 
 struct Page: View {
     @Bindable var book: Book
+    /// A +project whose lines are being shown.
+    @State private var finding: String?
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -59,6 +61,7 @@ struct Page: View {
                 .listRowBackground(Color.paper)
             }
             .listStyle(.plain)
+            .sheet(isPresented: Binding(get: { finding != nil }, set: { if !$0 { finding = nil } })) { Find(book: book, words: finding ?? "") }
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 54)
             .onChange(of: book.editing) { _, r in
@@ -97,6 +100,10 @@ struct Page: View {
         }
     }
 
+    private func projects(_ l: Line) -> [String] {
+        l.text.matches(of: /(?:^|\s)(\+\p{L}[\p{L}\p{N}_-]*)/).map { String($0.output.1) }
+    }
+
     @ViewBuilder
     private func menu(_ l: Line) -> some View {
         if l.mark != .plain {
@@ -107,6 +114,9 @@ struct Page: View {
         Section {
             Button("Move up", systemImage: "arrow.up") { book.slide(l, -1) }
             Button("Move down", systemImage: "arrow.down") { book.slide(l, 1) }
+        }
+        ForEach(projects(l), id: \.self) { p in
+            Button("Everything with \(p)", systemImage: "magnifyingglass") { finding = p }
         }
         Menu("Move to", systemImage: "calendar") { DayMenu(book: book, line: l) }
     }

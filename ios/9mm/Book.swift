@@ -5,7 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class Book {
-    enum Tab { case today, week }
+    enum Tab { case today, week, scrap }
 
     private(set) var today = Dates.name(.now)
     private(set) var day: Day
@@ -24,6 +24,15 @@ final class Book {
     var words = ""
     /// A new line that nothing has been written on yet. It goes away if it stays that way.
     private var blank = false
+
+    /// The quick add sheet is up.
+    var adding = false
+
+    /// Words being written on the scrap sheet: where, and the ones they take the place of.
+    struct Scribble: Hashable { var x: Int, y: Int, scrap: Scrap? }
+    private(set) var scraps: [Scrap] = []
+    private(set) var pickedScrap: Scrap?
+    private(set) var scribbling: Scribble?
 
     private var folded: Set<String> = []
     private(set) var message: String?
@@ -72,6 +81,7 @@ final class Book {
 
     func load() {
         if tab == .week { week = Core.ask(Ask(do: "week", date: weekDate)).days ?? [] }
+        if tab == .scrap { scraps = Core.ask(Ask(do: "scrap")).scraps ?? [] }
         let a = Core.ask(Ask(do: "day", date: day.date))
         if let d = a.days?.first { day = d }
         fresh = day.lines.isEmpty && Core.ask(Ask(do: "fresh")).text != nil
@@ -156,8 +166,9 @@ final class Book {
     }
 
     func stop() {
+        finishScrap()
         finish()
-        picked = nil
+        (picked, pickedScrap) = (nil, nil)
     }
 
     /// Where the new line that's being written goes.
@@ -247,8 +258,9 @@ final class Book {
     }
 
     func undo() {
+        if scribbling != nil { return finishScrap() }
         if editing != nil { finish(); return }
-        picked = nil
+        (picked, pickedScrap) = (nil, nil)
         act(Ask(do: "undo"))
     }
 
@@ -265,6 +277,73 @@ final class Book {
 
     /// The line and what's under it, as Markdown for another app.
     func markdown(_ l: Line) -> String { Core.ask(Ask(do: "text", ref: l.ref)).text ?? l.text }
+
+    // MARK: The scrap sheet
+
+    func pick(_ s: Scrap) {
+        finishScrap()
+        pickedScrap = scraps.first { $0 == s }
+    }
+
+    func scribble(x: Int, y: Int) {
+        stop()
+        (scribbling, words) = (Scribble(x: x, y: y), "")
+    }
+
+    func scribble(on s: Scrap) {
+        finishScrap()
+        guard scraps.contains(s) else { return }
+        (scribbling, pickedScrap, words) = (Scribble(x: s.x, y: s.y, scrap: s), nil, s.text)
+    }
+
+    func finishScrap() {
+        guard let at = scribbling else { return }
+        scribbling = nil
+        let empty = words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if at.scrap?.text == words || at.scrap == nil && empty { return }
+        act(Ask(do: "scrapwrite", text: words, scrap: at.scrap, x: at.x, y: at.y))
+    }
+
+    func move(_ s: Scrap, x: Int, y: Int) {
+        guard x != s.x || y != s.y else { return }
+        pickedScrap = act(Ask(do: "scrapmove", scrap: s, x: max(x, 0), y: max(y, 0)))?.scraps?.first
+    }
+
+    func lift(_ s: Scrap) {
+        pickedScrap = nil
+        if act(Ask(do: "scraplift", date: today, scrap: s)) != nil { say("On today's page now.") }
+    }
+
+    func drop(_ s: Scrap) {
+        pickedScrap = nil
+        if act(Ask(do: "scrapwrite", text: "", scrap: s, x: s.x, y: s.y)) != nil { say("Deleted. Undo is at the top.") }
+    }
+
+    // MARK: Finding, and Siri
+
+    func find(_ words: String) -> Answer { Core.ask(Ask(do: "find", text: words)) }
+
+    /// Opens the page a line is on, with the line picked.
+    func show(_ l: Line) {
+        show(l.ref.date)
+        picked = day.lines.first { $0.ref == l.ref }?.ref
+        folded = folded.filter { !$0.hasPrefix(l.ref.date) }
+    }
+
+    /// A line for today that came from outside the app.
+    func jot(_ text: String) -> Bool {
+        act(Ask(do: "add", date: Dates.name(.now), text: text, by: 0))?.ref != nil
+    }
+
+    /// Today in a sentence or two, to be read out.
+    var spoken: String {
+        let ls = (Core.ask(Ask(do: "day", date: today)).days?.first?.lines ?? [])
+        let events = ls.filter { $0.mark == .event }.map(\.text), tasks = ls.filter { $0.mark == .task }.map(\.text)
+        var out: [String] = []
+        if !events.isEmpty { out.append("Today: " + events.joined(separator: ", ") + ".") }
+        out.append(tasks.isEmpty ? "Nothing's left to do." : "\(tasks.count) left: " + tasks.joined(separator: ", ") + ".")
+        return out.joined(separator: " ")
+    }
 
     // MARK: The shared folder
 
@@ -285,7 +364,7 @@ final class Book {
             try? await Task.sleep(for: .milliseconds(100))
             if !joining { break }
         }
-        if editing == nil {
+        if editing == nil, scribbling == nil {
             act(Ask(do: "roll", today: today))
         }
     }
@@ -307,7 +386,7 @@ final class Book {
         if isShared != true { isShared = await shared.open() }
         guard isShared == true, let look = await shared.look() else { return }
         // Not while a line is being written: the page would move under the person's fingers.
-        guard editing == nil else { return join(after: .seconds(3)) }
+        guard editing == nil, scribbling == nil else { return join(after: .seconds(3)) }
         for copy in look.aside.flatMap({ name, texts in texts.map { [name: $0] } }) { _ = Core.ask(Ask(do: "take", files: copy)) }
         let a = Core.ask(Ask(do: "merge", files: look.files, coming: look.coming))
         let before = pickedLine

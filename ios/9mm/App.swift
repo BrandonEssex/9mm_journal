@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct NineApp: App {
-    @State private var book = Book.start()
+    @State private var book = Book.main
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -41,6 +41,9 @@ struct NineApp: App {
 }
 
 extension Book {
+    /// The one that's open. Siri and Shortcuts use it too, with or without a window.
+    static let main = start()
+
     /// The person's own pages, or with -demo made-up ones that are thrown away.
     static func start() -> Book {
         let files = FileManager.default
@@ -72,6 +75,8 @@ extension Book {
         try? Data(demo.utf8).write(to: pages.appending(path: today + ".txt"))
         // and one line that was written on the Mac
         try? Data("• order the faucet +kitchen\n".utf8).write(to: mac.appending(path: Dates.add(1, to: today) + ".txt"))
+        try? Data("\n  kitchen\n    tile: 40 sq ft\n    paint? green one\n\n\n              who can lift\n              a stove?\n".utf8)
+            .write(to: pages.appending(path: "scrap.txt"))
         return Book(pages: home, shared: Shared(folder: mac))
     }
 }

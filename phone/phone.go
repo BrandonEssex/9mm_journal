@@ -63,18 +63,23 @@ type Ask struct {
 	Mark  string            `json:"mark"`
 	By    int               `json:"by"`
 	Files map[string]string `json:"files"`
+	Scrap *Scrap            `json:"scrap"` // the one on the sheet it's about
+	X     int               `json:"x"`
+	Y     int               `json:"y"`
 	// Coming are files the shared folder has but this phone hasn't fetched yet.
 	Coming []string `json:"coming"`
 }
 
 // Answer is what comes back. Error is empty when it worked, and "changed" when the line is no longer what it was.
 type Answer struct {
-	Error string            `json:"error,omitempty"`
-	Days  []Day             `json:"days,omitempty"`
-	Ref   *Ref              `json:"ref,omitempty"` // the line it was about, where it is now
-	Text  string            `json:"text,omitempty"`
-	Undo  bool              `json:"undo"` // there's something to undo
-	Files map[string]string `json:"files,omitempty"`
+	Error    string            `json:"error,omitempty"`
+	Days     []Day             `json:"days,omitempty"`
+	Ref      *Ref              `json:"ref,omitempty"` // the line it was about, where it is now
+	Text     string            `json:"text,omitempty"`
+	Undo     bool              `json:"undo"` // there's something to undo
+	Files    map[string]string `json:"files,omitempty"`
+	Scraps   []Scrap           `json:"scraps,omitempty"`
+	Projects []string          `json:"projects,omitempty"`
 }
 
 // Call answers one question.
@@ -142,6 +147,10 @@ func (a *App) answer(q Ask) (*Answer, error) {
 			out.Days = append(out.Days, a.day(d))
 		}
 		return out, nil
+	case "scrap", "scrapwrite", "scrapmove", "scraplift":
+		return a.scrap(q)
+	case "find":
+		return a.search(q.Text)
 	case "kind": // what a line would be, if nothing else is picked for it
 		if l, ok := journal.Typed(q.Text); ok {
 			return &Answer{Text: markName(l.Mark)}, nil

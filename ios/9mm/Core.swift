@@ -34,6 +34,16 @@ struct Line: Codable, Hashable, Sendable {
     var text: String
 }
 
+/// Words on the scrap sheet, and the cell they start at.
+struct Scrap: Codable, Hashable, Sendable {
+    var x: Int
+    var y: Int
+    var text: String
+
+    var wide: Int { text.split(separator: "\n").map(\.count).max() ?? 0 }
+    var high: Int { text.split(separator: "\n").count }
+}
+
 struct Day: Codable, Hashable, Sendable {
     var date: String
     var lines: [Line]
@@ -52,6 +62,9 @@ struct Ask: Encodable {
     var mark: Mark?
     var by: Int?
     var files: [String: String]?
+    var scrap: Scrap?
+    var x: Int?
+    var y: Int?
     var coming: [String]?
 }
 
@@ -62,6 +75,8 @@ struct Answer: Decodable {
     var text: String?
     var undo: Bool
     var files: [String: String]?
+    var scraps: [Scrap]?
+    var projects: [String]?
 }
 
 /// The journal itself, which is the same code as the terminal app. It's asked one thing at a time, from the main thread.
