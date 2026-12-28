@@ -21,7 +21,7 @@ struct Often: View {
             }
             HStack(spacing: 6) {
                 ForEach(0..<7) { d in
-                    let on = days.contains(d), name = Calendar(identifier: .gregorian).weekdaySymbols[(d + 1) % 7]
+                    let on = days.contains(d), name = Dates.date("2024-01-0\(d + 1)").formatted(.dateTime.weekday(.wide)) // a Monday first
                     Button {
                         days.formSymmetricDifference([d])
                         when = days.isEmpty ? nil : days == Set(0..<7) ? "day" : days == Set(0..<5) ? "weekday"

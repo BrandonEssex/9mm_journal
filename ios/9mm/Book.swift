@@ -145,8 +145,11 @@ final class Book {
         glancing?.cancel()
         glancing = Task {
             try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, let days = Core.ask(Ask(do: "glance", today: Dates.name(.now))).glance, Glances.save(days) else { return }
-            WidgetCenter.shared.reloadAllTimelines()
+            guard !Task.isCancelled, let days = Core.ask(Ask(do: "glance", today: Dates.name(.now))).glance else { return }
+            // the shared folder and the widgets can take their time, and nobody should wait for them
+            await Task.detached(priority: .utility) {
+                if Glances.save(days) { WidgetCenter.shared.reloadAllTimelines() }
+            }.value
         }
     }
     @ObservationIgnored private var glancing: Task<Void, Never>?

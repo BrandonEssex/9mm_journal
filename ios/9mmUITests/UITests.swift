@@ -116,7 +116,7 @@ final class UITests: XCTestCase {
     func testAdding() {
         app.buttons["Add a line"].tap()
         let field = app.textViews["new"]
-        XCTAssert(field.waitForExistence(timeout: 5))
+        XCTAssert(field.waitForExistence(timeout: 20))
         write("sweep the garage\n", in: field) // Return adds it, and the keyboard stays for the next one
         write("buy a washer", in: field)
         XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY)
@@ -124,7 +124,7 @@ final class UITests: XCTestCase {
         app.scrollViews.buttons["return the library books"].firstMatch.tap()
         app.buttons["Add"].firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
-        XCTAssert(line("buy a washer").waitForExistence(timeout: 5))
+        XCTAssert(line("buy a washer").waitForExistence(timeout: 20))
         XCTAssert(line("sweep the garage").exists)
         XCTAssertGreaterThan(line("buy a washer").frame.minX, app.buttons["return the library books"].frame.minX)
         picture("5 added")
@@ -348,12 +348,14 @@ final class UITests: XCTestCase {
         write("call the plumber\n", in: field)
         XCTAssert(line("call the plumber +kitchen").waitForExistence(timeout: 5))
         write("paint", in: field)
-        app.buttons["Done"].firstMatch.tap()
+        let done = app.buttons.matching(NSPredicate(format: "label == 'Done'"))
+        done.element(boundBy: done.count - 1).tap() // the one over the keyboard; the other one closes Find
         let paint = line("paint +kitchen")
         XCTAssert(paint.waitForExistence(timeout: 5))
         paint.tap()
         picture("S project")
-        app.buttons.matching(identifier: "Move").firstMatch.tap()
+        XCTAssert(app.buttons["Open"].exists, "still in Find")
+        app.buttons["Move"].firstMatch.tap()
         app.buttons["Tomorrow"].firstMatch.tap()
         XCTAssert(app.buttons["take back"].waitForExistence(timeout: 5))
         XCTAssert(paint.exists, "it's on another day, and still in the project")

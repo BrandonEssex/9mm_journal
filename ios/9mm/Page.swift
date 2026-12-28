@@ -71,6 +71,13 @@ struct Page: View {
                     withAnimation { scroll.scrollTo(id) }
                 }
             }
+            .onChange(of: book.picked) { _, r in
+                guard book.editing == nil, let r, let id = rows.first(where: { $0.line.ref == r })?.id else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(150)) // the bar is there by then
+                    withAnimation { scroll.scrollTo(id) }
+                }
+            }
             .onChange(of: book.words.count / 8) { // a long line has more rows as it goes
                 guard let r = book.editing, let id = rows.first(where: { $0.line.ref == r })?.id else { return }
                 scroll.scrollTo(id)
