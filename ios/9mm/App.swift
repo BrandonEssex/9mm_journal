@@ -8,6 +8,7 @@ struct NineApp: App {
     var body: some Scene {
         WindowGroup {
             Main(book: book)
+                .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil) // for the tests
                 .task { await watch() }
         }
         .onChange(of: phase) { _, now in

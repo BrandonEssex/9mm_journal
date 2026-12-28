@@ -136,12 +136,13 @@ final class UITests: XCTestCase {
 
     /// Dark, and with the large text that some people read with.
     func testDarkAndLarge() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        open("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        open("-demo", "-dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         let books = app.buttons["return the library books"]
         XCTAssert(books.waitForExistence(timeout: 20))
         picture("F large and dark")
+        app.buttons["Scrap"].tap()
+        picture("I large scrap")
+        app.buttons["Today"].tap()
         books.tap()
         books.tap()
         let field = app.textFields["line"]

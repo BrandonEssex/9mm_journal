@@ -60,6 +60,7 @@ struct Main: View {
                 nav
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge) // five or six buttons have to fit beside each other
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
         .animation(.snappy(duration: 0.2), value: book.message)
@@ -139,6 +140,7 @@ struct Head: View {
             }
             .accessibilityLabel("More")
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the page itself takes any size
         .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
         .sheet(isPresented: $explaining) { Guide() }
         .sheet(isPresented: $finding) { Find(book: book, words: "") }
