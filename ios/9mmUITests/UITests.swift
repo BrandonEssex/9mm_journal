@@ -10,9 +10,9 @@ final class UITests: XCTestCase {
         open("-demo")
     }
 
-    private func open(_ how: String) {
+    private func open(_ how: String...) {
         app.terminate()
-        app.launchArguments = [how]
+        app.launchArguments = how
         app.launch()
     }
 
@@ -132,6 +132,26 @@ final class UITests: XCTestCase {
         XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'order the faucet'")).firstMatch.waitForExistence(timeout: 20)
             || app.buttons.containing(NSPredicate(format: "label CONTAINS 'order the faucet'")).firstMatch.exists)
         picture("6 week")
+    }
+
+    /// Dark, and with the large text that some people read with.
+    func testDarkAndLarge() {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        open("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        let books = app.buttons["return the library books"]
+        XCTAssert(books.waitForExistence(timeout: 20))
+        picture("F large and dark")
+        books.tap()
+        books.tap()
+        let field = app.textFields["line"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        checkInView(field, over: "Done")
+        picture("G large, writing")
+        app.buttons["Done"].firstMatch.tap()
+        open("-new", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        XCTAssert(app.buttons["Write your first line"].waitForExistence(timeout: 20))
+        picture("H large first page")
     }
 
     func testScrap() {

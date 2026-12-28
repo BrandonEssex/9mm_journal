@@ -10,6 +10,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Start the simulator while the app is built
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          phone=$(xcrun simctl list devices available | grep -E '^ +iPhone' | grep -v SE | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "phone=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot "$phone"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -20,9 +26,6 @@ jobs:
           plutil -p "$app/Info.plist"
       - name: Use it
         run: |
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          phone=$(xcrun simctl list devices available | grep -E '^ +iPhone' | grep -v SE | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          xcrun simctl boot "$phone" || true
           xcrun simctl bootstatus "$phone" -b > /dev/null
           xcodebuild -project ios/9mm.xcodeproj -scheme 9mm -destination "id=$phone" -derivedDataPath ios/build/sim \
             -resultBundlePath ios/build/result ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test 2>&1 | grep -E "error|Test Case|\*\*|failed|XCTAssert" || true
