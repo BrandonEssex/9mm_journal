@@ -5,6 +5,7 @@ quick add, the week, the scrap sheet, finding a line, Siri and Shortcuts, and th
 
 - `../phone` is what the app asks of the journal, in Go. The pages are read and changed by the same code as in the terminal.
 - `bridge` makes that a library for iOS.
+- `9mmWidget` is the widget for the Lock Screen, and `Both` is what it shares with the app.
 - `9mm` is the app, in SwiftUI. It works on its own copy of the pages and joins them with the ones in iCloud Drive, line by
   line. When the same line was changed in both places, both lines stay.
 

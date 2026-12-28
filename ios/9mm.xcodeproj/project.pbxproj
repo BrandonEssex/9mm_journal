@@ -12,6 +12,77 @@
 			remoteGlobalIDString = D225BDEB2BFB91F647C4147B;
 			remoteInfo = 9mm;
 		};
+		9A0800000000000000000000 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 9A0700000000000000000000;
+			remoteInfo = 9mmWidget;
+		};
+		9A0B00000000000000000000 = {isa = PBXBuildFile; fileRef = 9A0100000000000000000000; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		9A0100000000000000000000 /* 9mmWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = 9mmWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		9A0F00000000000000000000 /* Widget.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widget.plist; sourceTree = "<group>"; };
+		9A1000000000000000000000 /* Widget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widget.entitlements; sourceTree = "<group>"; };
+		9A0200000000000000000000 /* Both */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Both; sourceTree = "<group>"; };
+		9A0300000000000000000000 /* 9mmWidget */ = {isa = PBXFileSystemSynchronizedRootGroup; path = 9mmWidget; sourceTree = "<group>"; };
+		9A0A00000000000000000000 /* The widget */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				9A0B00000000000000000000,
+			);
+			name = "The widget";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A0400000000000000000000 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A0500000000000000000000 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A0600000000000000000000 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A0900000000000000000000 = {
+			isa = PBXTargetDependency;
+			target = 9A0700000000000000000000;
+			targetProxy = 9A0800000000000000000000;
+		};
+		9A0700000000000000000000 /* 9mmWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9A0E00000000000000000000;
+			buildPhases = (
+				9A0500000000000000000000,
+				9A0400000000000000000000,
+				9A0600000000000000000000,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				9A0200000000000000000000 /* Both */,
+				9A0300000000000000000000 /* 9mmWidget */,
+			);
+			name = 9mmWidget;
+			productName = 9mmWidget;
+			productReference = 9A0100000000000000000000;
+			productType = "com.apple.product-type.app-extension";
+		};
 		59757F85C6606A85D4562AE9 /* 9mm.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = 9mm.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE7158872C4700BA640E8767 /* 9mmUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = 9mmUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		06CF9B5775BCF621072FED01 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
@@ -39,6 +110,10 @@
 				06CF9B5775BCF621072FED01,
 				CAF9B6B99962BF5C22648242,
 				645EC79F22BEC5EFE970061D,
+				9A0F00000000000000000000,
+				9A1000000000000000000000,
+				9A0200000000000000000000,
+				9A0300000000000000000000,
 				33F5A0D2BCA502E1EDA6F135,
 				60BB37632F9BEF46B37DA6EA,
 				86024CAD1E83101D97359D73,
@@ -50,6 +125,7 @@
 			children = (
 				59757F85C6606A85D4562AE9,
 				DE7158872C4700BA640E8767,
+				9A0100000000000000000000,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -61,12 +137,15 @@
 				5C44035292863CEB2CB1829A,
 				FC42E31EF1CD239452E39C05,
 				A8E0F6AF93139E0D29BF521E,
+				9A0A00000000000000000000,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				9A0900000000000000000000,
 			);
 			fileSystemSynchronizedGroups = (
+				9A0200000000000000000000 /* Both */,
 				33F5A0D2BCA502E1EDA6F135 /* 9mm */,
 			);
 			name = 9mm;
@@ -123,6 +202,7 @@
 			targets = (
 				D225BDEB2BFB91F647C4147B,
 				10B1F46ED32299FA89BF769A,
+				9A0700000000000000000000,
 			);
 		};
 		A8E0F6AF93139E0D29BF521E = {
@@ -175,7 +255,7 @@
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -201,7 +281,7 @@
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_VERSION = 5.0;
@@ -303,6 +383,47 @@
 				TEST_TARGET_NAME = 9mm;
 			};
 			name = Release;
+		};
+		9A0C00000000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Widget.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widget.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = 9mm;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).widget";
+				PRODUCT_MODULE_NAME = NineWidget;
+				PRODUCT_NAME = 9mmWidget;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		9A0D00000000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Widget.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widget.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = 9mm;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).widget";
+				PRODUCT_MODULE_NAME = NineWidget;
+				PRODUCT_NAME = 9mmWidget;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		9A0E00000000000000000000 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9A0C00000000000000000000,
+				9A0D00000000000000000000,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 		37AD564ABA6DAE56913E1CC9 = {
 			isa = XCConfigurationList;

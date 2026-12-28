@@ -29,8 +29,6 @@ func colored(_ text: String) -> AttributedString {
 
 struct Page: View {
     @Bindable var book: Book
-    /// A +project whose lines are being shown.
-    @State private var finding: String?
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -51,7 +49,7 @@ struct Page: View {
                             }
                             Button("Delete", systemImage: "trash") { book.drop(row.line) }.tint(Color.bad)
                         }
-                        .contextMenu { if row.line.ref != book.editing { menu(row.line) } } // holding the words is for pasting then
+                        .contextMenu { if row.line.ref != book.editing { LineMenu(book: book, line: row.line) } } // holding the words is for pasting then
                 }
                 Group {
                     if book.fresh, book.editing == nil { Welcome(book: book) } else if book.editing == nil { blank }
@@ -62,7 +60,6 @@ struct Page: View {
                 .listRowBackground(Color.paper)
             }
             .listStyle(.plain)
-            .sheet(isPresented: Binding(get: { finding != nil }, set: { if !$0 { finding = nil } })) { Find(book: book, words: finding ?? "") }
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 54)
             .onChange(of: book.editing) { _, r in
@@ -104,65 +101,87 @@ struct Page: View {
             return ("\(book.date) \(l.text) \(seen[l.text]!)", l)
         }
     }
+}
 
-    private func projects(_ l: Line) -> [String] {
-        l.text.matches(of: /(?:^|\s)(\+\p{L}[\p{L}\p{N}_-]*)/).map { String($0.output.1) }
-    }
+/// Everything else that can be done to a line, when it's held.
+struct LineMenu: View {
+    let book: Book, line: Line
+    var whole = true
 
-    @ViewBuilder
-    private func menu(_ l: Line) -> some View {
-        if l.mark != .plain {
-            Button("Edit", systemImage: "pencil") { book.edit(l) }
+    private var projects: [String] { line.text.matches(of: /(?:^|\s)(\+\p{L}[\p{L}\p{N}_-]*)/).map { String($0.output.1) } }
+
+    var body: some View {
+        if line.mark != .plain {
+            Button("Edit", systemImage: "pencil") { book.edit(line) }
             Section("Change to") {
-                ForEach(Mark.kinds.filter { $0 != l.mark }, id: \.self) { m in Button(m.name) { book.mark(l, m) } }
+                ForEach(Mark.kinds.filter { $0 != line.mark }, id: \.self) { m in Button(m.name) { book.mark(line, m) } }
             }
         }
-        Section {
-            Button("Move up", systemImage: "arrow.up") { book.slide(l, -1) }
-            Button("Move down", systemImage: "arrow.down") { book.slide(l, 1) }
+        if whole {
+            Section {
+                Button("Move up", systemImage: "arrow.up") { book.slide(line, -1) }
+                Button("Move down", systemImage: "arrow.down") { book.slide(line, 1) }
+            }
         }
-        ForEach(projects(l), id: \.self) { p in
-            Button("Everything with \(p)", systemImage: "magnifyingglass") { finding = p }
+        if book.search == nil {
+            ForEach(projects, id: \.self) { p in
+                Button("Everything with \(p)", systemImage: "magnifyingglass") { book.search = .init(words: p) }
+            }
         }
-        if l.goes { Menu("Move", systemImage: "calendar") { DayMenu(book: book, line: l) } }
-        if l.mark != .plain, UIPasteboard.general.hasStrings {
+        if line.goes { Menu("Move", systemImage: "calendar") { DayMenu(book: book, line: line) } }
+        if whole, line.mark != .plain, UIPasteboard.general.hasStrings {
             Button("Paste under it", systemImage: "doc.on.clipboard") {
-                if let text = UIPasteboard.general.string { book.paste(text, under: l) }
+                if let text = UIPasteboard.general.string { book.paste(text, under: line) }
             }
         }
-        Button("Delete", systemImage: "trash", role: .destructive) { book.drop(l) }
+        Button("Delete", systemImage: "trash", role: .destructive) { book.drop(line) }
     }
 }
 
 struct Row: View {
     @Bindable var book: Book
     let line: Line
+    /// In the week and in Find the lines sit closer, and have no arrow to fold them with.
+    var small = false
+    /// Find covers the page, so a line that's in both is written in only one of them.
+    var over = false
+    /// What a tap on the words does, when that isn't picking the line.
+    var tapped: (() -> Void)?
+
+    private var tall: CGFloat { small ? 44 : 53 }
 
     var body: some View {
         HStack(spacing: 0) {
             Button { book.toggle(line) } label: {
-                MarkView(mark: line.mark).frame(width: 52, height: 53).contentShape(.rect)
+                MarkView(mark: line.mark).scaleEffect(small ? 0.85 : 1).frame(width: small ? 44 : 52, height: tall).contentShape(.rect)
             }
             .accessibilityLabel(line.mark == .done ? "Finished" : line.mark.name)
             .accessibilityHint(line.mark == .done ? "Opens it again" : line.mark == .task || line.mark == .waiting ? "Ticks it off" : "")
-            if book.editing == line.ref {
-                Field(text: $book.words, name: "The line", id: "line", pasted: { book.paste($0) }) { book.next() }
+            if book.editing == line.ref, over == (book.search != nil) {
+                Field(text: $book.words, name: "The line", id: "line", style: small ? .callout : .body, key: small ? .done : .next, pasted: { book.paste($0) }) { book.next() }
                     .padding(.trailing, 16)
-                    .frame(maxWidth: .infinity, minHeight: 53)
+                    .frame(maxWidth: .infinity, minHeight: tall)
             } else {
-                Button { book.pick(line) } label: {
+                Button { tapped.map { $0() } ?? book.pick(line) } label: {
                     Text(colored(line.text))
                         .strikethrough(line.mark == .done)
                         .foregroundStyle(line.mark == .done || line.mark == .waiting ? Color.soft : Color.ink)
                         .multilineTextAlignment(.leading)
                         .padding(.vertical, 6)
-                        .padding(.trailing, line.kids > 0 ? 0 : 16)
-                        .frame(maxWidth: .infinity, minHeight: 53, alignment: .leading)
+                        .padding(.trailing, !small && (line.kids > 0 || line.days != nil) ? 0 : 16)
+                        .frame(maxWidth: .infinity, minHeight: tall, alignment: .leading)
                         .contentShape(.rect)
                 }
                 .accessibilityValue(line.mark == .task || line.mark == .plain ? "" : line.mark.name)
             }
-            if line.kids > 0 {
+            if let n = line.days, line.mark == .task, !small {
+                Button { book.question(line) } label: {
+                    Text("\(n) days").font(.footnote.bold()).foregroundStyle(Color.act)
+                        .padding(.horizontal, 12).frame(minHeight: tall).contentShape(.rect)
+                }
+                .accessibilityLabel("\(n) days. Keep it, or let it go")
+            }
+            if line.kids > 0, !small {
                 Button { withAnimation(.snappy) { book.fold(line) } } label: {
                     HStack(spacing: 3) {
                         if book.isFolded(line) { Text("\(line.kids)").font(.subheadline) }
@@ -171,14 +190,15 @@ struct Row: View {
                             .rotationEffect(.degrees(book.isFolded(line) ? -90 : 0))
                     }
                     .foregroundStyle(Color.soft)
-                    .frame(minWidth: 48, minHeight: 53)
+                    .frame(minWidth: 48, minHeight: tall)
                     .contentShape(.rect)
                 }
                 .accessibilityLabel("\(book.isFolded(line) ? "Show" : "Hide") \(line.kids) under it")
             }
         }
         .buttonStyle(.plain)
-        .padding(.leading, CGFloat(min(line.depth, 6)) * 24)
+        .font(small ? .callout : .body)
+        .padding(.leading, CGFloat(min(line.depth, 6)) * (small ? 18 : 24))
     }
 }
 
@@ -186,39 +206,52 @@ struct Week: View {
     let book: Book
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(book.week, id: \.date) { d in
-                    Divider().overlay(Color.rule)
-                    Button { book.show(d.date) } label: { day(d) }.buttonStyle(.plain)
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(book.week, id: \.date) { d in
+                        Divider().overlay(Color.rule)
+                        day(d)
+                    }
+                }
+                .padding(.bottom, 16)
+            }
+            .onChange(of: book.editing) { _, r in
+                guard let r else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400)) // the keyboard is up by then
+                    withAnimation { scroll.scrollTo(r) }
                 }
             }
-            .padding(.bottom, 16)
         }
     }
 
     private func day(_ d: Day) -> some View {
         let now = d.date == book.today, date = Dates.date(d.date)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 16) {
-                Text(date, format: .dateTime.day()).font(.title3.bold()).frame(width: 34)
-                Text(date, format: .dateTime.weekday(.wide)).font(.body.bold())
-            }
-            .foregroundStyle(now ? Color.act : Color.ink)
-            .frame(minHeight: 46)
-            .accessibilityAddTraits(.isHeader)
-            ForEach(Array(d.lines.enumerated()), id: \.offset) { _, l in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    MarkView(mark: l.mark).scaleEffect(0.8).frame(width: 18)
-                    Text(colored(l.text)).foregroundStyle(l.mark == .done ? Color.soft : Color.ink)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { book.show(d.date) } label: {
+                HStack(spacing: 16) {
+                    Text(date, format: .dateTime.day()).font(.title3.bold()).frame(width: 34)
+                    Text(date, format: .dateTime.weekday(.wide)).font(.body.bold())
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.soft)
                 }
-                .font(.callout)
-                .padding(.leading, 50 + CGFloat(min(l.depth, 6)) * 18)
+                .foregroundStyle(now ? Color.act : Color.ink)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHint("Opens the page")
+            ForEach(d.lines) { l in
+                Row(book: book, line: l, small: true)
+                    .padding(.leading, 38)
+                    .background(l.ref == book.picked ? Color.pick : .clear)
+                    .contextMenu { if l.ref != book.editing { LineMenu(book: book, line: l, whole: false) } }
+                    .id(l.ref)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, d.lines.isEmpty ? 2 : 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
+        .padding(.bottom, d.lines.isEmpty ? 0 : 8)
     }
 }

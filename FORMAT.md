@@ -12,7 +12,7 @@ The folder is `~/9mm_journal`, or wherever `JOURNAL_9MM` or `--dir` says.
 | `every.txt` | chores that come back |
 | `.every` | the last day the chores were written down |
 | `.kept` | tasks someone chose to keep after three moves |
-| `.letgo` | tasks someone let go of |
+| `.letgo` | tasks someone let go of, and lines deleted on the phone |
 | `.lock` | empty, used for locking |
 
 A file that isn't there is an empty page. Leave any other file alone.

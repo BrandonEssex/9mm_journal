@@ -111,6 +111,63 @@ func (j *Journal) AddChore(c Chore, today string) (Undo, error) {
 	})
 }
 
+// DropChore takes a chore out of every.txt. What it has written on the pages stays there.
+func (j *Journal) DropChore(c Chore) (Undo, error) {
+	return j.do(func(t *tx) error {
+		b, err := t.read(EveryFile)
+		if err != nil {
+			return err
+		}
+		rows := strings.SplitAfter(string(b), "\n")
+		for i, l := range rows {
+			if x, ok := ParseChore(strings.TrimPrefix(l, bom)); ok && x.When == c.When && x.Words == c.Words {
+				return t.put(EveryFile, []byte(strings.Join(append(rows[:i:i], rows[i+1:]...), "")))
+			}
+		}
+		return ErrChanged
+	})
+}
+
+// Said is when a chore comes back, in words: "every Monday and Thursday".
+func (c Chore) Said() string {
+	when := strings.ToLower(c.When)
+	if m := slashRE.FindStringSubmatch(when); m != nil {
+		mon, _ := strconv.Atoi(m[1])
+		return "every " + time.Month(mon).String() + " " + strings.TrimLeft(m[2], "0")
+	}
+	if m := dayRE.FindStringSubmatch(when); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		if n == 31 {
+			return "the last day of every month"
+		}
+		end := "th"
+		if n < 10 || n > 20 {
+			end = map[int]string{1: "st", 2: "nd", 3: "rd"}[n%10]
+			if end == "" {
+				end = "th"
+			}
+		}
+		return "the " + strconv.Itoa(n) + end + " of every month"
+	}
+	var days []string
+	for i := 0; i < 7; i++ {
+		t := time.Date(2024, 1, 1+i, 0, 0, 0, 0, time.UTC) // a Monday
+		if c.on(t) {
+			days = append(days, t.Weekday().String())
+		}
+	}
+	switch s := strings.Join(days, " "); {
+	case len(days) == 7:
+		return "every day"
+	case s == "Monday Tuesday Wednesday Thursday Friday":
+		return "every weekday"
+	case len(days) > 1:
+		return "every " + strings.Join(days[:len(days)-1], ", ") + " and " + days[len(days)-1]
+	default:
+		return "every " + strings.Join(days, "")
+	}
+}
+
 // dealt says a chore from an earlier day was written down there after all, by hand or by another program.
 func (j *Journal) dealt(text, from, today string) bool {
 	if j.jotted(letGoFile)[text] >= from {

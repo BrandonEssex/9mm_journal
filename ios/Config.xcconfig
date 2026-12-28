@@ -3,6 +3,8 @@
 //   DEVELOPMENT_TEAM = ABCDE12345
 //   APP_ID = com.example.ninemm
 //
+// The widget gets the same name with .widget after it, and the two share group.<APP_ID>. Xcode asks Apple for all of them.
+//
 // Local.xcconfig stays out of git.
 APP_ID = org.example.ninemm
 #include? "Local.xcconfig"

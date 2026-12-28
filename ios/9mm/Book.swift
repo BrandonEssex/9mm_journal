@@ -1,6 +1,7 @@
 import Accessibility
 import Foundation
 import Observation
+import WidgetKit
 
 /// What the app is showing, and everything that can be done to it.
 @MainActor
@@ -16,7 +17,7 @@ final class Book {
     private(set) var fresh = false
     /// A day in the week that's showing.
     private(set) var weekDate = Dates.name(.now)
-    var tab = Tab.today { didSet { if tab != oldValue { stop(); leave(); load() } } }
+    var tab = Tab.today { didSet { if tab != oldValue { stop(); leave(week: oldValue == .week); load() } } }
 
     /// The line the bar at the bottom is about.
     private(set) var picked: Ref?
@@ -36,6 +37,20 @@ final class Book {
     var adding = false
     /// The line that a day is being picked for.
     var sending: Line?
+
+    /// Find is up, with these words to begin with.
+    struct Search: Hashable, Identifiable {
+        var words: String
+        var id: String { words }
+    }
+    var search: Search? { didSet { if search != oldValue { stop(); found = []; load() } } }
+    /// What it shows.
+    var found: [Line] = []
+    /// Goes up whenever something may have changed, so Find can look again.
+    private(set) var changes = 0
+
+    /// The task that's being asked about: keep it, or let it go.
+    var asking: Ref?
 
     /// Words being written on the scrap sheet: where, and the ones they take the place of.
     struct Scribble: Hashable { var x: Int, y: Int, scrap: Scrap? }
@@ -99,7 +114,11 @@ final class Book {
 
     func fold(_ l: Line) { folded.formSymmetricDifference([l.ref.date + l.text]) }
 
-    var pickedLine: Line? { picked.flatMap { p in page.first { $0.ref == p } } }
+    var pickedLine: Line? { picked.flatMap { p in known.first { $0.ref == p } } }
+
+    /// The lines that can be picked now: on the day, in the week or in what Find shows.
+    private var known: [Line] { search != nil ? found : tab == .week ? week.flatMap(\.lines) : page }
+    private var onPage: Bool { search == nil && tab == .today }
 
     /// Under and Out are off when there's nowhere to go.
     var canNest: Bool {
@@ -112,12 +131,25 @@ final class Book {
     func load() {
         if tab == .week { week = Core.ask(Ask(do: "week", date: weekDate)).days ?? [] }
         if tab == .scrap { scraps = Core.ask(Ask(do: "scrap")).scraps ?? [] }
-        let a = Core.ask(Ask(do: "day", date: day.date))
+        let a = Core.ask(Ask(do: "day", date: day.date, today: today))
         if let d = a.days?.first { day = d }
         if var n = new, let p = spot(n.ref, n.by) { (n.at, n.deep) = p; new = n }
         fresh = day.lines.isEmpty && Core.ask(Ask(do: "fresh")).text != nil
         canUndo = a.undo
+        changes += 1
+        glance()
     }
+
+    /// What the Lock Screen shows, a moment after the last change.
+    private func glance() {
+        glancing?.cancel()
+        glancing = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let days = Core.ask(Ask(do: "glance", today: Dates.name(.now))).glance, Glances.save(days) else { return }
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+    @ObservationIgnored private var glancing: Task<Void, Never>?
 
     /// The day or the week before (-1) or after (1).
     func turn(_ by: Int) {
@@ -140,8 +172,8 @@ final class Book {
     }
 
     /// A task that was written or opened again on an older page comes along to today when that page is left.
-    private func leave() {
-        if day.date < today { _ = Core.ask(Ask(do: "roll", today: today)) }
+    private func leave(week: Bool = false) {
+        if day.date < today || week { _ = Core.ask(Ask(do: "roll", today: today)) }
     }
 
     /// Says something for a moment, with a button that takes it back when it can be.
@@ -174,7 +206,8 @@ final class Book {
     func pick(_ l: Line) {
         if editing != nil { finish() }
         // a line above it may just have been written
-        guard let l = day.lines.first(where: { $0.ref == l.ref }) ?? day.lines.first(where: { $0.ref.raw == l.ref.raw }) else { return }
+        guard let l = known.first(where: { $0.ref == l.ref }) ?? known.first(where: { $0.ref.date == l.ref.date && $0.ref.raw == l.ref.raw }) else { return }
+        asking = nil
         if picked == l.ref { edit(l) } else { picked = l.ref }
     }
 
@@ -189,7 +222,7 @@ final class Book {
     func finish() -> Ref? {
         guard let r = editing else { return picked }
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        let was = day.lines.first { $0.ref == r }?.text, n = new
+        let was = (found + known + page).first { $0.ref == r }?.text, n = new
         (editing, new) = (nil, nil)
         if text.isEmpty {
             picked = nil
@@ -199,7 +232,7 @@ final class Book {
             if first, picked != nil { tip() }
         } else if text != was {
             // when the line has changed on the Mac meanwhile, both stay
-            picked = act(Ask(do: "words", ref: r, text: text))?.ref ?? act(Ask(do: "add", date: day.date, text: text, by: 0))?.ref
+            picked = act(Ask(do: "words", ref: r, text: text))?.ref ?? act(Ask(do: "add", date: r.date, text: text, by: 0))?.ref
         }
         if n != nil, text.isEmpty || picked != nil { hold("", on: day.date) }
         return picked
@@ -226,7 +259,7 @@ final class Book {
     func stop() {
         finishScrap()
         finish()
-        (picked, pickedScrap) = (nil, nil)
+        (picked, pickedScrap, asking) = (nil, nil, nil)
     }
 
     private func tip() { say("Tap the dot when it's done.", for: .seconds(6)) }
@@ -259,6 +292,7 @@ final class Book {
     /// Next: the line after this one, beside it.
     func next() {
         guard let l = editing else { return }
+        guard onPage else { finish(); return } // a new line has its place on the day's own page
         guard !words.trimmingCharacters(in: .whitespaces).isEmpty else { return stop() }
         let mark = new?.mark ?? day.lines.first { $0.ref == l }?.mark
         if let r = finish() { begin(r, by: 1, mark: mark == .note ? .note : .task) }
@@ -315,6 +349,32 @@ final class Book {
     func drop(_ l: Line) {
         if act(Ask(do: "drop", ref: put(l))) != nil { say("Deleted", undo: true) }
     }
+
+    /// It has come along for days: is it still worth doing?
+    func question(_ l: Line) {
+        stop()
+        (picked, asking) = (l.ref, l.ref)
+    }
+
+    func keep(_ l: Line) {
+        stop()
+        act(Ask(do: "keep", date: l.ref.date, text: l.text))
+    }
+
+    func bringBack(_ l: Line) {
+        if act(Ask(do: "add", date: today, text: l.text, by: 0)) != nil { say("Back on today's page", undo: true) }
+    }
+
+    // MARK: What comes back
+
+    func said(_ when: String) -> String { Core.ask(Ask(do: "said", when: when)).text ?? "" }
+    var chores: [Chore] { Core.ask(Ask(do: "chores")).chores ?? [] }
+
+    func `repeat`(_ text: String, _ mark: Mark?, when: String) -> Bool {
+        act(Ask(do: "chore", today: today, text: text, mark: mark, when: when))?.chores != nil
+    }
+
+    func stopRepeating(_ c: Chore) { act(Ask(do: "unchore", text: c.raw, when: c.when)) }
 
     func undo() {
         if scribbling != nil { return finishScrap() }
@@ -404,13 +464,37 @@ final class Book {
 
     // MARK: Finding, and Siri
 
-    func find(_ words: String) -> Answer { Core.ask(Ask(do: "find", text: words)) }
+    func find(_ words: String) -> Answer {
+        let a = Core.ask(Ask(do: "find", today: today, text: words))
+        found = (a.days ?? []).filter { !$0.date.isEmpty }.flatMap(\.lines)
+        return a
+    }
 
     /// Opens the page a line is on, with the line picked.
     func show(_ l: Line) {
+        search = nil
+        if l.ref.date == "scrap" {
+            tab = .scrap
+            let row = l.ref.at
+            pickedScrap = scraps.first { ($0.y..<$0.y + max($0.high, 1)).contains(row) && $0.text.contains(l.text) }
+            return
+        }
         show(l.ref.date)
         picked = day.lines.first { $0.ref == l.ref }?.ref
         folded = folded.filter { !$0.hasPrefix(l.ref.date) }
+    }
+
+    /// Straight to an empty line, from the Lock Screen or the Action button.
+    func write() {
+        let wait = search != nil || sending != nil
+        (search, sending) = (nil, nil)
+        stop()
+        guard !adding else { return }
+        // a sheet that's up has to go down first
+        Task {
+            if wait { try? await Task.sleep(for: .milliseconds(700)) }
+            adding = true
+        }
     }
 
     /// A line for today that came from outside the app.

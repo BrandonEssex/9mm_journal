@@ -32,6 +32,8 @@ struct Line: Codable, Hashable, Sendable {
     var kids: Int
     var mark: Mark
     var text: String
+    /// How many days it has come along, once that's worth asking about.
+    var days: Int?
 
     /// It can go to another day. One that's done stays where it is.
     var goes: Bool { mark != .done && mark != .plain }
@@ -57,6 +59,15 @@ struct Day: Codable, Hashable, Sendable {
     var left: Int
 }
 
+/// A line that comes back, and when.
+struct Chore: Codable, Hashable, Sendable {
+    var when: String
+    var raw: String
+    var mark: Mark
+    var text: String
+    var said: String
+}
+
 /// A question for the journal. See phone/phone.go for what each one does.
 struct Ask: Encodable {
     var `do`: String
@@ -73,6 +84,7 @@ struct Ask: Encodable {
     var x: Int?
     var y: Int?
     var coming: [String]?
+    var when: String?
 }
 
 struct Answer: Decodable {
@@ -87,6 +99,9 @@ struct Answer: Decodable {
     var at = 0
     var deep = 0
     var count = 0
+    var gone: [Line]?
+    var chores: [Chore]?
+    var glance: [Glance]?
 }
 
 /// The journal itself, which is the same code as the terminal app. It's asked one thing at a time, from the main thread.

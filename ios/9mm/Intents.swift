@@ -26,8 +26,7 @@ struct WriteLine: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        Book.main.stop()
-        Book.main.adding = true
+        Book.main.write()
         return .result()
     }
 }

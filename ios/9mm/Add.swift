@@ -12,6 +12,9 @@ struct Add: View {
     @State private var date = ""
     @State private var under: Ref?
     @State private var choosing = false
+    /// When it comes back, for a line that does.
+    @State private var when: String?
+    @State private var repeating = false
     /// What was just added, for a moment.
     @State private var added: String?
     @State private var adds = 0
@@ -58,15 +61,18 @@ struct Add: View {
             chips {
                 ForEach(0..<8) { n in
                     let d = Dates.add(n, to: book.today)
-                    Chip(on: date == d) { (date, under) = (d, nil) } label: {
+                    Chip(on: date == d && when == nil) { (date, under, when) = (d, nil, nil) } label: {
                         Text(n == 0 ? "Today" : n == 1 ? "Tomorrow" : Dates.date(d).formatted(.dateTime.weekday(.wide)))
                     }
                 }
-                Chip(on: far) { choosing = true } label: {
+                Chip(on: far && when == nil) { choosing = true } label: {
                     if far { Text(Dates.date(date).formatted(.dateTime.month(.abbreviated).day())) } else { Label("Another day", systemImage: "calendar") }
                 }
+                Chip(on: when != nil) { repeating = true } label: {
+                    Label(when.map { upper(book.said($0)) } ?? "Repeats", systemImage: "repeat")
+                }
             }
-            if date == book.date, !roots.isEmpty {
+            if date == book.date, !roots.isEmpty, when == nil {
                 chips {
                     Text("Under").foregroundStyle(Color.soft).font(.subheadline)
                     Chip(on: under == nil) { under = nil } label: { Text("Nothing") }
@@ -88,7 +94,8 @@ struct Add: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1) // any larger and the keyboard leaves no room for it
         .presentationDetents([.height(high)])
         .presentationBackground(Color.paper)
-        .sheet(isPresented: $choosing) { PickDay(date: date) { (date, under) = ($0, nil) } }
+        .sheet(isPresented: $choosing) { PickDay(date: date) { (date, under, when) = ($0, nil, nil) } }
+        .sheet(isPresented: $repeating) { Often(date: date, when: $when) }
         .onChange(of: book.today) { was, now in if date == was { date = now } } // midnight
         .onDisappear {
             save()
@@ -109,6 +116,12 @@ struct Add: View {
     private func save() {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if let when {
+            guard book.repeat(text, mark, when: when) else { return }
+            tell("Comes back \(book.said(when))")
+            (words, mark, self.when) = ("", nil, nil)
+            return
+        }
         keeping {
             guard book.add(text, mark, on: date, under: under) else { return }
             (words, mark) = ("", nil)
@@ -124,6 +137,8 @@ struct Add: View {
             if n > 0 { tell("\(n) added to \(Dates.say(date))") }
         }
     }
+
+    private func upper(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 
     /// The lines may move down, so the one that new lines go under is found again.
     private func keeping(_ act: () -> Void) {

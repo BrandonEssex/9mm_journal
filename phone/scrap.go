@@ -2,6 +2,7 @@ package phone
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -206,11 +207,16 @@ func (a *App) scrap(q Ask) (*Answer, error) {
 
 // search finds words on every page, newest day first, or gathers a +project. With nothing to look for it lists the
 // projects.
-func (a *App) search(text string) (*Answer, error) {
+func (a *App) search(text, today string) (*Answer, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		ps, err := a.j.ProjectNames()
-		return &Answer{Projects: ps}, err
+		all, live, err := a.j.ProjectsNow(today)
+		for _, p := range all { // the ones in use come first
+			if !slices.Contains(live, p) {
+				live = append(live, p)
+			}
+		}
+		return &Answer{Projects: live}, err
 	}
 	look := a.j.Find
 	if ps := journal.Projects(text); len(ps) == 1 && strings.EqualFold(text, "+"+ps[0]) {
@@ -222,17 +228,22 @@ func (a *App) search(text string) (*Answer, error) {
 	}
 	out := &Answer{Days: []Day{}}
 	for _, f := range found {
-		if f.Date == "" || f.Line.Gone() { // the scrap sheet isn't a day, and what was let go has no page to open
+		if f.Line.Gone() { // what was let go comes after the pages
 			continue
 		}
 		if n := len(out.Days); n == 0 || out.Days[n-1].Date != f.Date {
-			out.Days = append(out.Days, Day{Date: f.Date})
+			out.Days = append(out.Days, Day{Date: f.Date}) // the scrap sheet is the last one, with no date
 		}
 		if out.Count++; out.Count > 200 { // more than anyone reads through; another word narrows it down
 			break
 		}
 		d := &out.Days[len(out.Days)-1]
 		d.Lines = append(d.Lines, Line{Ref: *from(f.Ref), Mark: markName(f.Line.Mark), Text: journal.Clean(f.Line.Text)})
+	}
+	if gone, err := a.j.Deleted(text); err == nil {
+		for _, g := range gone[:min(len(gone), 50)] {
+			out.Gone = append(out.Gone, Line{Ref: Ref{Date: g.Date, At: -1, Raw: g.Text}, Mark: "task", Text: journal.Clean(g.Text)})
+		}
 	}
 	return out, nil
 }

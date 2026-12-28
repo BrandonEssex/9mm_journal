@@ -13,6 +13,8 @@
 			<string>Nine em em</string>
 		</dict>
 	</array>
+	<key>NineGroup</key>
+	<string>group.$(APP_ID)</string>
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>iCloud.NINE_APP_ID</key>

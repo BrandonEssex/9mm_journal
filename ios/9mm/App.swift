@@ -7,9 +7,10 @@ struct NineApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Main(book: book)
+            start
                 .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil) // for the tests
                 .task { await watch() }
+                .onOpenURL { if $0.host() == "write" { book.write() } }
                 // midnight, or another time zone, with the app open
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     Task { await book.wake() }
@@ -30,6 +31,15 @@ struct NineApp: App {
             default: break
             }
         }
+    }
+
+    @ViewBuilder
+    private var start: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-glance") { GlanceSamples() } else { Main(book: book) }
+        #else
+        Main(book: book)
+        #endif
     }
 
     /// Joins the pages again when iCloud says something in the folder changed.
@@ -78,6 +88,10 @@ extension Book {
 
             """
         try? Data(demo.utf8).write(to: pages.appending(path: today + ".txt"))
+        if args.contains("-old") {
+            for n in 1...3 { try? Data("> clean the garage\n".utf8).write(to: pages.appending(path: Dates.add(-n, to: today) + ".txt")) }
+            try? Data(("• clean the garage\n" + demo).utf8).write(to: pages.appending(path: today + ".txt"))
+        }
         // and one line that was written on the Mac
         try? Data("• order the faucet +kitchen\n".utf8).write(to: mac.appending(path: Dates.add(1, to: today) + ".txt"))
         try? Data("\n  kitchen\n    tile: 40 sq ft\n    paint? green one\n\n\n              who can lift\n              a stove?\n".utf8)

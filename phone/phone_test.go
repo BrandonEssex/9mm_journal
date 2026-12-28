@@ -173,6 +173,7 @@ func TestShare(t *testing.T) {
 		t.Fatal(empty.Files)
 	}
 	a := p.ask(Ask{Do: "merge", Files: map[string]string{"2027-01-04.txt": "x old\n"}, Coming: []string{today + ".txt"}})
+	delete(a.Files, ".letgo") // what was cleared on the phone can still be found
 	if p.is("• c\n"); len(a.Files) != 0 {
 		t.Fatal(a.Files)
 	}

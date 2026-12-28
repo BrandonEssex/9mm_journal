@@ -310,4 +310,127 @@ final class UITests: XCTestCase {
         app.buttons["take back"].tap()
         XCTAssert(line("bread").waitForNonExistence(timeout: 5))
     }
+
+    /// Ticking, changing and moving without leaving the week.
+    func testWorkingInTheWeek() {
+        app.buttons["Week"].tap()
+        let books = app.buttons["return the library books"]
+        XCTAssert(books.waitForExistence(timeout: 20))
+        app.buttons["Task"].firstMatch.tap()
+        XCTAssert(app.buttons["Finished"].waitForExistence(timeout: 5))
+        let dentist = app.buttons["2:00 dentist"]
+        dentist.tap()
+        picture("R week picked")
+        app.buttons["Edit"].firstMatch.tap()
+        let field = app.textViews["line"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        write(" and the bill", in: field)
+        checkInView(field, over: "Done")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(line("2:00 dentist and the bill").waitForExistence(timeout: 5))
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssert(dentist.waitForExistence(timeout: 5))
+        dentist.tap()
+        app.buttons["Open"].firstMatch.tap()
+        XCTAssert(app.buttons["Under"].waitForExistence(timeout: 5), "on its own page")
+    }
+
+    func testProjectPage() {
+        app.buttons["More"].tap()
+        app.buttons["Find a line"].tap()
+        XCTAssert(app.buttons["+kitchen"].waitForExistence(timeout: 20))
+        app.buttons["+kitchen"].tap()
+        let add = app.buttons["Add to +kitchen"]
+        XCTAssert(add.waitForExistence(timeout: 5))
+        add.tap()
+        let field = app.textViews["gather"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        write("call the plumber\n", in: field)
+        XCTAssert(line("call the plumber +kitchen").waitForExistence(timeout: 5))
+        write("paint", in: field)
+        app.buttons["Done"].firstMatch.tap()
+        let paint = line("paint +kitchen")
+        XCTAssert(paint.waitForExistence(timeout: 5))
+        paint.tap()
+        picture("S project")
+        app.buttons.matching(identifier: "Move").firstMatch.tap()
+        app.buttons["Tomorrow"].firstMatch.tap()
+        XCTAssert(app.buttons["take back"].waitForExistence(timeout: 5))
+        XCTAssert(paint.exists, "it's on another day, and still in the project")
+    }
+
+    func testFindsEverywhere() {
+        app.buttons["return the library books"].swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        app.buttons["More"].tap()
+        app.buttons["Find a line"].tap()
+        let field = app.textFields["find"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        write("library", in: field)
+        let back = app.buttons["Bring back"]
+        XCTAssert(back.waitForExistence(timeout: 5))
+        picture("T deleted, found")
+        back.tap()
+        XCTAssert(line("return the library books").waitForExistence(timeout: 5))
+        app.buttons["Clear"].tap()
+        write("stove", in: field)
+        let stove = app.buttons.matching(NSPredicate(format: "label CONTAINS 'stove'")).firstMatch
+        XCTAssert(stove.waitForExistence(timeout: 5))
+        stove.tap()
+        XCTAssert(app.buttons["To today"].waitForExistence(timeout: 5), "it's picked on the scrap sheet")
+    }
+
+    func testKeepOrLetGo() {
+        open("-demo", "-old")
+        let days = app.buttons["3 days. Keep it, or let it go"]
+        XCTAssert(days.waitForExistence(timeout: 20))
+        days.tap()
+        picture("U three days")
+        app.buttons["Keep"].tap()
+        XCTAssert(days.waitForNonExistence(timeout: 5))
+        XCTAssert(app.buttons["clean the garage"].exists)
+        app.buttons["Undo"].firstMatch.tap()
+        days.tap()
+        app.buttons["Let go"].tap()
+        XCTAssert(app.buttons["clean the garage"].waitForNonExistence(timeout: 5))
+    }
+
+    func testRepeats() {
+        app.buttons["Add a line"].tap()
+        let field = app.textViews["new"]
+        XCTAssert(field.waitForExistence(timeout: 20))
+        write("take out the trash", in: field)
+        let days = app.scrollViews.containing(.button, identifier: "Tomorrow").firstMatch
+        let repeats = app.buttons["Repeats"]
+        for _ in 0..<6 where !repeats.isHittable { days.swipeLeft() }
+        repeats.tap()
+        XCTAssert(app.buttons["Every day"].waitForExistence(timeout: 5))
+        app.buttons["Monday"].tap()
+        app.buttons["Thursday"].tap()
+        picture("V how often")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(app.buttons["Every Monday and Thursday"].waitForExistence(timeout: 5))
+        picture("W repeats")
+        app.buttons["Add"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["More"].tap()
+        app.buttons["What repeats"].tap()
+        XCTAssert(app.staticTexts["every Monday and Thursday"].waitForExistence(timeout: 5))
+        picture("X what repeats")
+        app.buttons["Stop take out the trash"].tap()
+        XCTAssert(app.staticTexts["every Monday and Thursday"].waitForNonExistence(timeout: 5))
+    }
+
+    /// The Lock Screen's widget can't be put there by a test, so this looks at how it's drawn, and at where a tap goes.
+    func testLockScreen() {
+        open("-glance")
+        XCTAssert(app.staticTexts.firstMatch.waitForExistence(timeout: 20) || app.otherElements.firstMatch.exists)
+        picture("Y lock screen")
+        open("-demo")
+        XCTAssert(app.buttons["2:00 dentist"].waitForExistence(timeout: 20))
+        app.open(URL(string: "ninemm://write")!)
+        write("from the lock screen", in: app.textViews["new"])
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(line("from the lock screen").waitForExistence(timeout: 5))
+    }
 }

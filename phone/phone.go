@@ -42,6 +42,7 @@ type Line struct {
 	Kids  int    `json:"kids"`  // how many are under it
 	Mark  string `json:"mark"`
 	Text  string `json:"text"`
+	Days  int    `json:"days,omitempty"` // how many days in a row it has come along, when that's worth asking about
 }
 
 // Day is a page.
@@ -68,6 +69,7 @@ type Ask struct {
 	Y     int               `json:"y"`
 	// Coming are files the shared folder has but this phone hasn't fetched yet.
 	Coming []string `json:"coming"`
+	When   string   `json:"when"` // when a chore comes back: "mon,thu"
 }
 
 // Answer is what comes back. Error is empty when it worked, and "changed" when the line is no longer what it was.
@@ -82,7 +84,10 @@ type Answer struct {
 	Projects []string          `json:"projects,omitempty"`
 	At       int               `json:"at"`
 	Deep     int               `json:"deep"`
-	Count    int               `json:"count"` // how many lines were written
+	Count    int               `json:"count"`          // how many lines were written
+	Gone     []Line            `json:"gone,omitempty"` // found, but deleted
+	Chores   []Chore           `json:"chores,omitempty"`
+	Glance   []Glance          `json:"glance,omitempty"`
 }
 
 // Call answers one question.
@@ -154,7 +159,28 @@ func (a *App) answer(q Ask) (*Answer, error) {
 	case "paste":
 		return a.paste(q)
 	case "day":
-		return &Answer{Days: []Day{a.day(q.Date)}}, nil
+		d := a.day(q.Date)
+		if q.Date == q.Today {
+			for i, l := range d.Lines {
+				if l.Mark != "task" {
+					continue
+				}
+				if n, err := a.j.Moves(q.Date, l.Text); err == nil && n >= journal.AskAfter {
+					d.Lines[i].Days = n
+				}
+			}
+		}
+		return &Answer{Days: []Day{d}}, nil
+	case "keep":
+		u, err := a.j.Keep(q.Date, q.Text)
+		if err == nil {
+			a.did(u)
+		}
+		return nil, err
+	case "chore", "unchore", "chores", "said":
+		return a.chore(q)
+	case "glance":
+		return &Answer{Glance: a.glance(q.Today, 7)}, nil
 	case "week":
 		out := &Answer{}
 		for _, d := range journal.Week(q.Date) {
@@ -164,7 +190,7 @@ func (a *App) answer(q Ask) (*Answer, error) {
 	case "scrap", "scrapwrite", "scrapmove", "scraplift":
 		return a.scrap(q)
 	case "find":
-		return a.search(q.Text)
+		return a.search(q.Text, q.Today)
 	case "kind": // what a line would be, if nothing else is picked for it
 		if l, ok := journal.Typed(q.Text); ok {
 			return &Answer{Text: markName(l.Mark)}, nil
@@ -262,7 +288,7 @@ func (a *App) line(q Ask) (*Answer, error) {
 		}
 		u, err = a.j.MoveTo(r, q.Date)
 	case "drop":
-		u, err = a.j.LetGo(r)
+		u, err = a.j.Delete(r)
 	case "text":
 		return a.text(r)
 	default:

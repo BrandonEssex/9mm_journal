@@ -3,6 +3,7 @@ package journal
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -581,7 +582,12 @@ func Week(date string) []string {
 
 // LetGo takes a line off its page, with what's under it. The words of what came from an earlier page go in .letgo, so
 // they can still be found there.
-func (j *Journal) LetGo(r Ref) (Undo, error) {
+func (j *Journal) LetGo(r Ref) (Undo, error) { return j.letGo(r, false) }
+
+// Delete is LetGo for any line: the words go in .letgo wherever they came from, so Deleted can bring them back.
+func (j *Journal) Delete(r Ref) (Undo, error) { return j.letGo(r, true) }
+
+func (j *Journal) letGo(r Ref, all bool) (Undo, error) {
 	days, err := j.Days()
 	if err != nil {
 		return nil, err
@@ -600,7 +606,7 @@ func (j *Journal) LetGo(r Ref) (Undo, error) {
 			return err
 		}
 		for _, l := range off {
-			if l.Mark == Task && j.cameFrom(days, r.File, l.Text) {
+			if all && l.Text != "" || l.Mark == Task && j.cameFrom(days, r.File, l.Text) {
 				if err := t.jot(letGoFile, strings.TrimSuffix(r.File, ".txt"), l.Text); err != nil {
 					return err
 				}
@@ -787,6 +793,19 @@ func (j *Journal) ProjectsNow(today string) (all, live []string, err error) {
 	}
 	sort.Strings(live)
 	return all, live, nil
+}
+
+// Ahead is what the pages from this date on will have when their day comes, with the tasks that will have come along by
+// then, without writing anything.
+func (j *Journal) Ahead(date string, days int) [][]Line {
+	peek := &Journal{Store: &over{Store: j.Store, now: map[string][]byte{}}, pages: maps.Clone(j.pages)}
+	var out [][]Line
+	for n := range days {
+		d := AddDays(date, n)
+		peek.Roll(d) // one that can't be rolled shows what it has
+		out = append(out, slices.Clone(peek.old(d)))
+	}
+	return out
 }
 
 // Left counts today's tasks, the ones on their way from earlier days too, without writing anything.

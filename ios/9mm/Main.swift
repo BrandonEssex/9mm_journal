@@ -35,44 +35,26 @@ struct Main: View {
         .tint(Color.act)
         .safeAreaInset(edge: .bottom, spacing: 0) { foot }
         .sheet(isPresented: $book.adding) { Add(book: book) }
-        .sheet(item: $book.sending) { l in PickDay(date: l.ref.date) { book.move(l, to: $0) } }
+        .sheet(item: $book.search) { Find(book: book, words: $0.words) }
+        .modifier(Sending(book: book, here: book.search == nil))
     }
 
     /// While a line is being written this sits right on top of the keyboard, and the page ends above it.
     private var foot: some View {
         VStack(spacing: 10) {
-            if let m = book.message {
-                HStack(spacing: 0) {
-                    Text(m).padding(.leading, 18).padding(.trailing, book.takesBack ? 0 : 18)
-                    if book.takesBack {
-                        Button { book.undo() } label: {
-                            Text("Undo").bold().fixedSize().padding(.horizontal, 18).frame(minHeight: 44).contentShape(.rect)
-                        }
-                        .buttonStyle(Dim())
-                        .accessibilityIdentifier("take back")
-                    }
-                }
-                .font(.subheadline)
-                .frame(minHeight: 40)
-                .background(Color.ink, in: .capsule)
-                .foregroundStyle(Color.paper)
-                .transition(.opacity)
-            }
+            Toast(book: book)
             if book.scribbling != nil {
                 Bar { Button { book.stop() } label: { BarLabel("Done", "checkmark", strong: true) }.buttonStyle(Dim()) }
                     .frame(maxWidth: 120).frame(maxWidth: .infinity, alignment: .trailing)
             } else if book.editing != nil {
-                Bar { Typing(book: book) }
+                Bar { Typing(book: book, whole: book.tab == .today) }
             } else {
-                if let l = book.pickedLine, book.tab == .today { Bar { Picked(book: book, line: l) } }
+                if let l = book.pickedLine, book.tab != .scrap { Bar { Picked(book: book, line: l, whole: book.tab == .today) } }
                 if let s = book.pickedScrap, book.tab == .scrap { Bar { PickedScrap(book: book, scrap: s) } }
                 nav
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge) // five or six buttons have to fit beside each other
-        .padding(.horizontal, 12)
-        .padding(.bottom, 6)
-        .animation(.snappy(duration: 0.2), value: book.message)
+        .modifier(Foot(book: book))
     }
 
     private var nav: some View {
@@ -123,7 +105,7 @@ struct Head: View {
 
     @State private var explaining = false
     @State private var choosing = false
-    @State private var finding = false
+    @State private var repeating = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -139,8 +121,9 @@ struct Head: View {
             button("Undo", "arrow.uturn.backward") { book.undo() }.disabled(!book.canUndo)
             Menu {
                 Button("How it works", systemImage: "questionmark.circle") { explaining = true }
-                Button("Find a line", systemImage: "magnifyingglass") { finding = true }
+                Button("Find a line", systemImage: "magnifyingglass") { book.search = .init(words: "") }
                 Button("Go to a day", systemImage: "calendar") { choosing = true }
+                Button("What repeats", systemImage: "repeat") { repeating = true }
                 if book.isShared == false {
                     Section { Text("Only on this iPhone. Turn on iCloud Drive in Settings to keep a copy there.") }
                 }
@@ -152,7 +135,7 @@ struct Head: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the page itself takes any size
         .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
         .sheet(isPresented: $explaining) { Guide() }
-        .sheet(isPresented: $finding) { Find(book: book, words: "") }
+        .sheet(isPresented: $repeating) { Repeats(book: book) }
         .sheet(isPresented: $choosing) { PickDay(date: book.date) { book.show($0) } }
     }
 
@@ -184,6 +167,54 @@ struct Head: View {
             return "\(Dates.date(a.date).formatted(f)) to \(Dates.date(b.date).formatted(f))"
         }
         return Dates.date(book.date).formatted(.dateTime.weekday(.wide).day())
+    }
+}
+
+/// What was just done, with a button that takes it back when it can be.
+struct Toast: View {
+    let book: Book
+
+    var body: some View {
+        if let m = book.message {
+            HStack(spacing: 0) {
+                Text(m).padding(.leading, 18).padding(.trailing, book.takesBack ? 0 : 18)
+                if book.takesBack {
+                    Button { book.undo() } label: {
+                        Text("Undo").bold().fixedSize().padding(.horizontal, 18).frame(minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(Dim())
+                    .accessibilityIdentifier("take back")
+                }
+            }
+            .font(.subheadline)
+            .frame(minHeight: 40)
+            .background(Color.ink, in: .capsule)
+            .foregroundStyle(Color.paper)
+            .transition(.opacity)
+        }
+    }
+}
+
+struct Foot: ViewModifier {
+    let book: Book
+
+    func body(content: Content) -> some View {
+        content
+            .dynamicTypeSize(...DynamicTypeSize.xLarge) // five or six buttons have to fit beside each other
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+            .animation(.snappy(duration: 0.2), value: book.message)
+    }
+}
+
+/// The calendar for a line that goes to another day. It comes up over whatever is in front.
+struct Sending: ViewModifier {
+    let book: Book, here: Bool
+
+    func body(content: Content) -> some View {
+        content.sheet(item: Binding(get: { here ? book.sending : nil }, set: { if here { book.sending = $0 } })) { l in
+            PickDay(date: l.ref.date) { book.move(l, to: $0) }
+        }
     }
 }
 
@@ -220,12 +251,30 @@ struct BarLabel: View {
 /// What can be done to the line that's picked.
 struct Picked: View {
     let book: Book, line: Line
+    /// It's on its own page, and not in the week or in what Find shows.
+    var whole = true
 
     var body: some View {
+        if book.asking == line.ref {
+            Group {
+                Button { book.drop(line) } label: { BarLabel("Let go", "trash") }
+                Button { book.keep(line) } label: { BarLabel("Keep", "checkmark", strong: true) }
+            }
+            .buttonStyle(Dim())
+        } else {
+            buttons
+        }
+    }
+
+    private var buttons: some View {
         Group {
-            Button { book.nest(-1) } label: { BarLabel("Out", "arrow.left.to.line") }.disabled(!book.canUnnest)
-            Button { book.nest(1) } label: { BarLabel("Under", "arrow.right.to.line") }.disabled(!book.canNest)
-            Button { book.addUnder() } label: { BarLabel("Add", "arrow.turn.down.right") }.disabled(line.mark == .plain)
+            if whole {
+                Button { book.nest(-1) } label: { BarLabel("Out", "arrow.left.to.line") }.disabled(!book.canUnnest)
+                Button { book.nest(1) } label: { BarLabel("Under", "arrow.right.to.line") }.disabled(!book.canNest)
+                Button { book.addUnder() } label: { BarLabel("Add", "arrow.turn.down.right") }.disabled(line.mark == .plain)
+            } else {
+                Button { book.show(line) } label: { BarLabel("Open", "doc.text") }
+            }
             Menu { DayMenu(book: book, line: line) } label: { BarLabel("Move", "calendar") }.menuOrder(.fixed).disabled(!line.goes)
             ShareLink(item: book.markdown(line)) { BarLabel("Send", "square.and.arrow.up") }
             Button { book.edit(line) } label: { BarLabel("Edit", "pencil", strong: true) }.disabled(line.mark == .plain)
@@ -253,12 +302,15 @@ struct DayMenu: View {
 /// The same place while a line is being written.
 struct Typing: View {
     let book: Book
+    var whole = true
 
     var body: some View {
         Group {
-            Button { book.nest(-1) } label: { BarLabel("Out", "arrow.left.to.line") }.disabled(!book.canUnnest)
-            Button { book.nest(1) } label: { BarLabel("Under", "arrow.right.to.line") }.disabled(!book.canNest)
-            Button { book.next() } label: { BarLabel("Next", "return") }
+            if whole {
+                Button { book.nest(-1) } label: { BarLabel("Out", "arrow.left.to.line") }.disabled(!book.canUnnest)
+                Button { book.nest(1) } label: { BarLabel("Under", "arrow.right.to.line") }.disabled(!book.canNest)
+                Button { book.next() } label: { BarLabel("Next", "return") }
+            }
             Button { book.stop() } label: { BarLabel("Done", "checkmark", strong: true) }
         }
         .buttonStyle(Dim())
