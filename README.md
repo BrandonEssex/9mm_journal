@@ -4,7 +4,7 @@
 
 A bullet journal on scrap paper, for the terminal. [Try it in the browser](https://bessex.dev/9mm).
 
-![Adding a task, a note, an event and something to wait for, moving the event to Thursday, ticking the task off, moving words on the scrap sheet, the week, a project page that filled itself in, and finding a word](docs/9mm.gif)
+![Adding a task with another under it, an event, a note and something to wait for, moving the event to Thursday, ticking the task off, moving words on the scrap sheet, the week, a project page that filled itself in, and finding a word](docs/9mm.gif)
 
 It's for people who live in a terminal and keep their list on the back of an envelope.
 
