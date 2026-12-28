@@ -17,7 +17,8 @@ A task is a round, a done one is spent brass, and the magazine in the corner cou
 
 ## Install
 
-Mac or Linux:
+Mac or Linux: open a terminal (on a Mac it's called Terminal, in Applications under Utilities), paste this line and press
+Enter:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.sh | sh
@@ -30,10 +31,11 @@ brew tap brandonessex/9mm https://github.com/BrandonEssex/9mm_journal
 brew install brandonessex/9mm/ninemm
 ```
 
-The first way needs no sudo, checks the download, and puts one file in `~/.local/bin`. [Read it first](install.sh) if
-you like. To remove 9mm, delete that file. Your pages stay.
+The first way needs no sudo, checks the download, puts one file in `~/.local/bin`, adds a line to your terminal's startup
+file if it doesn't look there yet, and opens your first page. [Read it first](install.sh) if you like. To remove 9mm,
+delete that file. Your pages stay.
 
-Windows, in PowerShell:
+Windows: open PowerShell from the Start menu, paste this line and press Enter:
 
 ```
 irm https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.ps1 | iex
@@ -50,7 +52,7 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 9mm                          open today
 9mm fix the tap +kitchen     add a task from anywhere
 9mm - it drips               a note
-9mm o 2:00 dentist           an event
+9mm 2:00 dentist             an event
 9mm --on thu call Sam        a task for another day
 9mm '~ Sam: the keys'        a task that waits on someone
 9mm --every mon trash day    a chore that comes back
@@ -60,7 +62,7 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 9mm --find tap               find a line
 ```
 
-Inside, plain words are a task, `o 2:00 dentist` is an event or a meeting, and `- it drips` is a note. `tab` starts a line
+The first page tells you what to do. Plain words are a task, `2:00 dentist` is an event or a meeting, and `- it drips` is a note. `tab` starts a line
 under the last one, or under one you've picked with the arrows, `enter` starts the next one beside it, and `shift+tab`
 comes back out. From the left edge, `shift+tab` turns the page. A list pasted on a picked line goes under it. `ctrl+g`
 turns to a day, `ctrl+f` finds a line, and `?` shows the rest.

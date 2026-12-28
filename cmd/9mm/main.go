@@ -27,9 +27,9 @@ const usage = `9mm: a bullet journal on scrap paper
   9mm                          open today
   9mm fix the tap +kitchen     add a task
   9mm - the tap drips          add a note
-  9mm o 2:00 dentist           add an event
+  9mm 2:00 dentist             add an event, or 9mm o lunch with no time
   9mm '~ Sam: the keys'        add a task that waits on someone
-  9mm --on thu o 2:00 dentist  add to another day
+  9mm --on thu 2:00 dentist    add to another day
   9mm --every mon trash day    add a chore that comes back
   9mm --done tap               tick off the task that says tap
   9mm +kitchen                 show a project
