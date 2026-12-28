@@ -110,8 +110,12 @@ var (
 // boxRE is a task in a Markdown list, "- [ ] words" or "1. [x] words".
 var boxRE = regexp.MustCompile(`^(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(\S.*)$`)
 
-// Typed reads what someone typed: "- words" is a note, "o words" an event, "~ words" something to wait for, anything
-// else a task. "* words" is a task whatever the words are.
+// timeRE is a time of day with words after it: "2:00 dentist", "3pm call Ana", "14:30-15:00 standup".
+var timeRE = regexp.MustCompile(`(?i)^(?:(?:[01]?\d|2[0-3]):[0-5]\d|(?:1[0-2]|0?[1-9])(?: ?[-–] ?(?:1[0-2]|0?[1-9]))? ?[ap]m\b)(?: ?[ap]m\b)?` +
+	`(?: ?[-–] ?\d{1,2}(?::[0-5]\d)?(?: ?[ap]m\b)?)?,? +\S`)
+
+// Typed reads what someone typed: "- words" is a note, "o words" or words after a time an event, "~ words" something to
+// wait for, anything else a task. "* words" is a task whatever the words are.
 func Typed(s string) (Line, bool) {
 	s = strings.TrimSpace(Clean(s))
 	mark := Task
@@ -124,17 +128,21 @@ func Typed(s string) (Line, bool) {
 		}
 		return NewLine(mark, m[2]), true
 	}
+	plain := true
 	for _, p := range []struct {
 		start string
 		mark  rune
 	}{{"- ", Note}, {"– ", Note}, {"o ", Event}, {"○ ", Event}, {"* ", Task}, {"• ", Task}, {"~ ", Waiting}} {
 		if rest, ok := strings.CutPrefix(s, p.start); ok {
-			mark, s = p.mark, strings.TrimSpace(rest)
+			mark, s, plain = p.mark, strings.TrimSpace(rest), false
 			break
 		}
 	}
 	if s == "" || s == "-" || s == "–" {
 		return Line{}, false
+	}
+	if plain && timeRE.MatchString(s) {
+		mark = Event
 	}
 	return NewLine(mark, s), true
 }

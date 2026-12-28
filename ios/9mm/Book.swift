@@ -11,6 +11,10 @@ final class Book {
     private(set) var day: Day
     private(set) var week: [Day] = []
     private(set) var canUndo = false
+    /// Nothing has been written yet, on any day.
+    private(set) var fresh = false
+    /// A day in the week that's showing.
+    private(set) var weekDate = Dates.name(.now)
     var tab = Tab.today { didSet { if tab != oldValue { stop(); load() } } }
 
     /// The line the bar at the bottom is about.
@@ -67,10 +71,23 @@ final class Book {
     var canUnnest: Bool { (pickedLine?.depth ?? 0) > 0 }
 
     func load() {
-        if tab == .week { week = Core.ask(Ask(do: "week", date: today)).days ?? [] }
+        if tab == .week { week = Core.ask(Ask(do: "week", date: weekDate)).days ?? [] }
         let a = Core.ask(Ask(do: "day", date: day.date))
         if let d = a.days?.first { day = d }
+        fresh = day.lines.isEmpty && Core.ask(Ask(do: "fresh")).text != nil
         canUndo = a.undo
+    }
+
+    /// The day or the week before (-1) or after (1).
+    func turn(_ by: Int) {
+        if tab == .today { return show(Dates.add(by, to: date)) }
+        weekDate = Dates.add(7 * by, to: weekDate)
+        load()
+    }
+
+    func thisWeek() {
+        weekDate = today
+        if tab == .week { load() } else { tab = .week }
     }
 
     func show(_ date: String) {
@@ -81,12 +98,12 @@ final class Book {
     }
 
     /// Says something for a moment.
-    func say(_ text: String) {
+    func say(_ text: String, for time: Duration = .seconds(3)) {
         messages += 1
         let mine = messages
         message = text
         Task {
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: time)
             if mine == messages { message = nil }
         }
     }
@@ -128,7 +145,9 @@ final class Book {
         } else if blank {
             // the empty line was only on screen's behalf: write it for real, as one step to undo
             act(Ask(do: "undo"))
+            let first = fresh
             picked = write(text)
+            if first { tip() }
         } else if text != was {
             picked = act(Ask(do: "words", ref: r, text: text))?.ref
         }
@@ -145,7 +164,23 @@ final class Book {
     private var place: (ref: Ref?, by: Int, mark: Mark) = (nil, 0, .task)
 
     private func write(_ text: String) -> Ref? {
-        act(Ask(do: "add", date: day.date, ref: place.ref, text: text, mark: place.mark, by: place.by))?.ref
+        // a task has no mark sent along, so "3pm dentist" can be an event and "- it drips" a note
+        act(Ask(do: "add", date: day.date, ref: place.ref, text: text, mark: place.mark == .task ? nil : place.mark, by: place.by))?.ref
+    }
+
+    private func tip() { say("Tap the dot when it's done.", for: .seconds(6)) }
+
+    /// What a line would be if nobody says otherwise.
+    func kind(_ text: String) -> Mark { Core.ask(Ask(do: "kind", text: text)).text.flatMap { Mark(rawValue: $0) } ?? .task }
+
+    /// A new line at the end of the page.
+    func writeHere() {
+        if editing != nil { return stop() }
+        if let l = day.lines.last, l.mark != .plain {
+            begin(l.ref, by: l.depth + 1)
+        } else {
+            begin(nil, by: 0)
+        }
     }
 
     private func begin(_ ref: Ref?, by: Int, mark: Mark = .task) {
@@ -218,9 +253,12 @@ final class Book {
     }
 
     func add(_ text: String, _ mark: Mark?, on date: String, under: Ref?) -> Bool {
+        let first = fresh
         let a = act(Ask(do: "add", date: date, ref: under, text: text, mark: mark, by: 0))
         if a?.ref != nil, date != day.date || tab != .today {
             say("Added to \(date == today ? "today" : Dates.date(date).formatted(.dateTime.weekday(.wide))).")
+        } else if first, a?.ref != nil {
+            tip()
         }
         return a?.ref != nil
     }
@@ -236,6 +274,7 @@ final class Book {
         if now != today {
             stop()
             today = now
+            weekDate = now
             day = Day(date: now, lines: [], left: 0)
             tab = .today
         }

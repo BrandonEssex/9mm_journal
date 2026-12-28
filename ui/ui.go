@@ -899,10 +899,34 @@ func plus(l journal.Line) bool {
 	return l.Mark == journal.Task && len(ps) == 1 && strings.EqualFold(l.Text, "+"+ps[0])
 }
 
-func (m *Model) commit() {
-	if string(m.input) == ":q" {
-		m.Quit = true
+// tip says what's next to someone whose first page this is, a line at a time.
+func (m *Model) tip(l journal.Line) {
+	if m.tab != today || m.nest != nil || len(m.items) > 1 {
 		return
+	}
+	if ds, err := m.J.Days(); err != nil || len(ds) != 1 {
+		return
+	}
+	m.msg = "It's on the page. Add another, or press ↑ to pick it."
+	if len(m.items) == 1 {
+		if m.items[0].line.Mark != journal.Task && l.Mark != journal.Task {
+			m.msg = ""
+			return
+		}
+		m.msg = "Press ↑ and then space to tick one off."
+	}
+}
+
+func (m *Model) commit() {
+	if m.edit == nil && m.nest == nil {
+		switch string(m.input) { // what people try when they don't know the keys yet
+		case ":q", "quit", "exit":
+			m.Quit = true
+			return
+		case "help":
+			m.input, m.cur, m.help = nil, 0, true
+			return
+		}
 	}
 	l, ok := journal.Typed(string(m.input))
 	switch {
@@ -937,6 +961,7 @@ func (m *Model) commit() {
 			return
 		}
 		m.sel = -1
+		m.tip(l)
 		if m.tab == week && m.nest == nil && !has(journal.Week(m.date), m.day) {
 			m.msg = "On today's page: " + l.Text
 		}

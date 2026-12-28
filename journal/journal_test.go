@@ -694,3 +694,20 @@ func TestChoreDoneElsewhere(t *testing.T) {
 	j.Roll("2027-01-05")
 	want(t, m, "2027-01-05.txt", "• rake\n")
 }
+
+func TestTimesAreEvents(t *testing.T) {
+	for _, s := range []string{"2:00 dentist", "3pm call Ana", "3 PM call Ana", "14:30 standup", "9:30am bus", "9-10am class", "2:00-3:00 review", "2:00 pm – 3:00 pm review", "12:15, lunch"} {
+		if l, _ := Typed(s); l.Mark != Event || l.Text != s {
+			t.Errorf("%q: %q %q", s, l.Mark, l.Text)
+		}
+	}
+	for _, s := range []string{"2 eggs", "3:1 mix for the grout", "3pm", "2:00", "25:00 late", "10 am", "5 amp fuse", "call at 3pm", "1/14 pay rent"} {
+		if l, _ := Typed(s); l.Mark != Task {
+			t.Errorf("%q: %q", s, l.Mark)
+		}
+	}
+	l, _ := Typed("* 2:00 is when it leaks")
+	if l.Mark != Task || l.Editable() != "* 2:00 is when it leaks" {
+		t.Errorf("%q %q", l.Mark, l.Editable())
+	}
+}

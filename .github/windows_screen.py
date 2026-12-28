@@ -36,7 +36,7 @@ def page():
     return open(os.path.join(pages, day[0]), encoding="utf-8", newline="").read() if day else ""
 
 
-see("today", "scrap", "week", "Type something")
+see("today", "scrap", "week", "Type a line")
 p.write("fix the tap +kitchen\r")
 see("▬▸ fix the tap", "+kitchen", "⊕")
 p.write("- it drips\r")

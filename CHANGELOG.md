@@ -1,5 +1,17 @@
 # What changed
 
+## Next
+
+New:
+
+- A time in front makes a line an event: `2:00 dentist` or `3pm call Ana`. `* 2:00 ...` keeps it a task, and `o lunch` is still an event with no time.
+- The first page says what to do, and the first two lines say what comes next. `help`, `quit` and `exit` do what they say.
+- `9mm --icloud` on a Mac shares the pages with 9mm on your iPhone.
+
+Changed:
+
+- The installer adds the line your terminal needs to find 9mm, and opens your first page.
+
 ## v0.3.0
 
 New:

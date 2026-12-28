@@ -6,7 +6,9 @@ struct Add: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var typing: Bool
     @State private var words = ""
-    @State private var mark = Mark.task
+    /// Picked by hand. Until then the words decide: 3pm dentist is an event.
+    @State private var mark: Mark?
+    @State private var guess = Mark.task
     @State private var date = ""
     @State private var under: Ref?
 
@@ -18,12 +20,11 @@ struct Add: View {
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             }
             HStack(spacing: 12) {
-                TextField("fix the tap", text: $words)
+                TextField("Fix the tap, or 3pm dentist", text: $words)
                     .font(.title3)
                     .focused($typing)
                     .submitLabel(.send)
                     .onSubmit(save)
-                    .textInputAutocapitalization(.never)
                     .accessibilityLabel("The line")
                     .accessibilityIdentifier("new")
                     .frame(minHeight: 44)
@@ -35,9 +36,10 @@ struct Add: View {
                 .buttonStyle(Dim())
                 .disabled(words.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            .onChange(of: words) { guess = book.kind(words) }
             chips {
                 ForEach(Mark.kinds, id: \.self) { m in
-                    Chip(on: mark == m) { mark = m } label: {
+                    Chip(on: (mark ?? guess) == m) { mark = m } label: {
                         HStack(spacing: 7) { MarkView(mark: m); Text(m.name) }
                     }
                 }
@@ -82,7 +84,7 @@ struct Add: View {
         guard !text.isEmpty else { return dismiss() }
         let parent = under.flatMap { u in book.day.lines.first { $0.ref == u } }
         if book.add(text, mark, on: date, under: under) {
-            words = ""
+            (words, mark) = ("", nil)
             // the lines may have moved down, so the one it goes under is found again
             under = parent.flatMap { p in book.day.lines.first { $0.text == p.text && $0.mark == p.mark && $0.depth == 0 }?.ref }
         }

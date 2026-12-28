@@ -27,9 +27,9 @@ const usage = `9mm: a bullet journal on scrap paper
   9mm                          open today
   9mm fix the tap +kitchen     add a task
   9mm - the tap drips          add a note
-  9mm o 2:00 dentist           add an event
+  9mm 2:00 dentist             add an event, or 9mm o lunch with no time
   9mm '~ Sam: the keys'        add a task that waits on someone
-  9mm --on thu o 2:00 dentist  add to another day
+  9mm --on thu 2:00 dentist    add to another day
   9mm --every mon trash day    add a chore that comes back
   9mm --done tap               tick off the task that says tap
   9mm +kitchen                 show a project
@@ -44,6 +44,7 @@ const usage = `9mm: a bullet journal on scrap paper
   --every      list the chores: mon, mon,thu, weekday, day, 1, 4/15
   --scrap      print the scrap sheet
   --projects   list the projects
+  --icloud     share the pages with 9mm on your iPhone (on a Mac)
   --dir PATH   keep the pages somewhere else (or set JOURNAL_9MM)
   --version, --help
 
@@ -107,7 +108,7 @@ flags:
 		case "--version", "-v":
 			fmt.Fprintln(out, "9mm", built())
 			return nil
-		case "--today", "--yesterday", "--scrap", "--projects", "--left":
+		case "--today", "--yesterday", "--scrap", "--projects", "--left", "--icloud":
 			show, args = a, args[1:]
 			continue
 		case "--find", "--done", "--on", "--every", "--week":
@@ -166,10 +167,13 @@ flags:
 			args = nil
 		}
 		fallthrough
-	case "--scrap", "--projects", "--left":
+	case "--scrap", "--projects", "--left", "--icloud":
 		if len(args) > 0 {
 			return fmt.Errorf("%s stands on its own", show)
 		}
+	}
+	if show == "--icloud" {
+		return icloud(dir, out)
 	}
 	if show == "--left" {
 		if s := ui.Rounds(j.Left(today)); s != "" {

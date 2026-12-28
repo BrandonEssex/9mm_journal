@@ -456,7 +456,7 @@ func TestHelpFits(t *testing.T) {
 			m.W, m.H = 80, h
 			m.help = true
 			v := bare(m.View())
-			if n := strings.Count(v, "\n") + 1; n > h || !strings.Contains(v, "^c") || !strings.Contains(v, "9mm") || !strings.Contains(v, "o 2:00 dentist") || tab == scrap && !strings.Contains(v, "On today's page") {
+			if n := strings.Count(v, "\n") + 1; n > h || !strings.Contains(v, "^c") || !strings.Contains(v, "9mm") || !strings.Contains(v, "2:00 dentist") || tab == scrap && !strings.Contains(v, "On today's page") {
 				t.Errorf("%s %d: %d rows\n%s", tab, h, n, v)
 			}
 			m.help = false
@@ -741,4 +741,33 @@ func TestTabStays(t *testing.T) {
 	if m.tab != scrap {
 		t.Error(m.tab)
 	}
+}
+
+func TestFirstPage(t *testing.T) {
+	m, f, _ := start()
+	if v := bare(m.View()); !strings.Contains(v, "This is today's page") || !strings.Contains(v, "ctrl+c close 9mm") {
+		t.Error(v)
+	}
+	press(m, "call mom<enter>")
+	if !strings.Contains(m.msg, "press ↑") {
+		t.Error(m.msg)
+	}
+	press(m, "2:00 dentist<enter>")
+	if !strings.Contains(m.msg, "space") {
+		t.Error(m.msg)
+	}
+	press(m, "milk<enter>")
+	if m.msg != "" {
+		t.Error(m.msg)
+	}
+	check(t, f, day, "• call mom\n○ 2:00 dentist\n• milk\n")
+	press(m, "help<enter>")
+	if !m.help {
+		t.Error("help should show the keys")
+	}
+	press(m, "<esc>exit<enter>")
+	if !m.Quit {
+		t.Error("exit should close it")
+	}
+	check(t, f, day, "• call mom\n○ 2:00 dentist\n• milk\n")
 }

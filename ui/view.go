@@ -199,9 +199,13 @@ func (m *Model) list(w, h int) []string {
 		return append(out, paint(dim, "   "+say))
 	}
 	if len(m.items) == 0 {
-		if h > 10 && m.date == m.day {
-			out = append(out, "", "  Type something and press Enter.", "", paint(dim, "  fix the tap      is a task"),
-				paint(dim, "  o 2:00 dentist   is an event or a meeting"), paint(dim, "  - it drips       is a note"))
+		if h > 11 && m.date == m.day {
+			ex := func(typed, is string) string {
+				return "    " + typed + strings.Repeat(" ", 18-width(typed)) + paint(dim, is)
+			}
+			out = append(out, "", "  This is today's page. Type a line and press Enter.", "", ex("fix the tap", "something to do"),
+				ex("2:00 dentist", "something at a time"), ex("- it drips", "a note"), "",
+				paint(dim, "  What you don't finish is on tomorrow's page too."), paint(dim, "  It's all saved as you go."))
 		} else {
 			out = append(out, paint(dim, "   Nothing here."))
 		}
@@ -345,6 +349,8 @@ func (m *Model) foot(w int) []string {
 		}
 	case m.date != m.day:
 		keys = "esc back to today   " + keys
+	case m.tab == today && len(m.items) == 0:
+		keys = "enter write it down   ? all keys   shift+tab next page   ctrl+c close 9mm"
 	}
 	if m.nest != nil {
 		return []string{"", note, " " + paint(dim, fit(keys, w-2))}
@@ -486,18 +492,18 @@ func (m *Model) helpPage(w, h int) []string {
 			rows = append(rows, "   "+keys[i]+strings.Repeat(" ", max(18-width(keys[i]), 1))+paint(dim, fit(keys[i+1], w-22)))
 		}
 	}
-	write := []string{"fix the tap", "a task", "o 2:00 dentist", "an event or a meeting", "- it drips", "a note",
+	write := []string{"fix the tap", "a task", "2:00 dentist", "an event or a meeting (or o lunch, with no time)", "- it drips", "a note",
 		"~ Sam: the keys", "a task that waits on someone", "+kitchen", "on any line, puts it on the kitchen page too"}
 	if m.tab == scrap {
 		part("On today's page (esc), type and press Enter", write...)
 		part("This is the scrap sheet, so type anywhere", "shift+arrows", "move the words you're on", "^t  ^d", "send them to today, or delete them")
-		part("Anywhere", "shift+tab", "next page, and ^p goes back", "^g  ^f", "turn to a day, find a line", "^z  ^y", "undo, redo", "^c", "quit")
+		part("Anywhere", "shift+tab", "next page, and ^p goes back", "^g  ^f", "turn to a day, find a line", "^z  ^y", "undo, redo", "^c", "close 9mm (^ is the ctrl key)")
 	} else {
 		part("Type and press Enter", append(write, "tab", "a child of the line you're on; shift+tab out")...)
 		part("On a line, picked with ↑ ↓", "space", "done, or not done", "shift+arrows", "move it up, down, in or out",
 			">  ^g", "send it to tomorrow, or another day", "enter  ^d", "change it, or delete it")
 		part("Anywhere", "shift+tab", "next page, and ^p goes back", "← →", "the day, or week, before or after", "^g  ^f", "turn to a day, find a line",
-			"^z  ^y", "undo, redo", "^c", "quit")
+			"^z  ^y", "undo, redo", "^c", "close 9mm (^ is the ctrl key)")
 	}
 	if len(rows)+2 > h { // a small window: the keys say enough without the headings
 		all := rows

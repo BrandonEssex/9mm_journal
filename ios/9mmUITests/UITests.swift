@@ -7,7 +7,12 @@ final class UITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-demo"]
+        open("-demo")
+    }
+
+    private func open(_ how: String) {
+        app.terminate()
+        app.launchArguments = [how]
         app.launch()
     }
 
@@ -49,12 +54,56 @@ final class UITests: XCTestCase {
         checkInView(field, over: "Done")
         picture("3 writing")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssert(app.buttons["five"].waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(app.buttons["five"].frame.minX, app.buttons["four"].frame.minX, "five is under four")
+        XCTAssert(line("five").waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(line("five").frame.minX, line("four").frame.minX, "five is under four")
         XCTAssertFalse(app.buttons["…"].exists)
         app.buttons["Undo"].tap()
         app.buttons["Undo"].tap()
-        XCTAssertFalse(app.buttons["five"].exists)
+        XCTAssertFalse(line("five").exists)
+    }
+
+    /// Someone who has never seen it: open, write, tick off, and find out more.
+    func testFirstNote() {
+        open("-new")
+        let start = app.buttons["Write your first line"]
+        XCTAssert(start.waitForExistence(timeout: 20))
+        picture("A first page")
+        start.tap()
+        let field = app.textFields["line"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        checkInView(field, over: "Done")
+        field.typeText("call mom\n")
+        XCTAssert(field.waitForExistence(timeout: 5))
+        field.typeText("3pm dentist")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(line("3pm dentist").waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Event"].exists, "a time makes it an event")
+        picture("B first lines")
+        app.buttons["Task"].firstMatch.tap()
+        XCTAssert(app.buttons["Not done"].waitForExistence(timeout: 5))
+        app.buttons["Write a line"].tap()
+        XCTAssert(field.waitForExistence(timeout: 5))
+        app.buttons["Under"].firstMatch.tap()
+        XCTAssert(field.waitForExistence(timeout: 5))
+        field.typeText("bring the forms")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertGreaterThan(line("bring the forms").frame.minX, line("3pm dentist").frame.minX)
+        app.buttons["More"].tap()
+        app.buttons["How it works"].tap()
+        XCTAssert(app.staticTexts["Where your pages are"].waitForExistence(timeout: 5))
+        picture("C how it works")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["The day after"].tap()
+        XCTAssert(app.staticTexts["Tomorrow"].waitForExistence(timeout: 5))
+        picture("D tomorrow")
+        app.buttons["Week"].tap()
+        app.buttons["The week before"].tap()
+        XCTAssert(app.staticTexts["Last week"].waitForExistence(timeout: 5))
+    }
+
+    /// A line by its words, whichever case the keyboard gave them.
+    private func line(_ words: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label ==[c] %@", words)).firstMatch
     }
 
     func testAdding() {
@@ -67,8 +116,8 @@ final class UITests: XCTestCase {
         app.scrollViews.buttons["plan the kitchen +kitchen"].firstMatch.tap()
         app.buttons["Add"].firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
-        XCTAssert(app.buttons["buy a washer"].waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(app.buttons["buy a washer"].frame.minX, app.buttons["return the library books"].frame.minX)
+        XCTAssert(line("buy a washer").waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(line("buy a washer").frame.minX, app.buttons["return the library books"].frame.minX)
         picture("5 added")
     }
 

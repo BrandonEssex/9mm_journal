@@ -50,13 +50,13 @@ struct Page: View {
                         }
                         .contextMenu { menu(row.line) }
                 }
-                if rows.isEmpty {
-                    Text("Nothing here yet.")
-                        .foregroundStyle(Color.soft)
-                        .frame(minHeight: 54)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-                        .listRowBackground(Color.paper)
+                Group {
+                    if book.fresh { Welcome(book: book) } else if book.editing == nil { blank }
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden, edges: .bottom)
+                .listRowSeparatorTint(Color.rule)
+                .listRowBackground(Color.paper)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -71,6 +71,21 @@ struct Page: View {
                 }
             }
         }
+    }
+
+    /// The paper under the last line. A tap anywhere on it starts a new one.
+    private var blank: some View {
+        Button { book.writeHere() } label: {
+            HStack(spacing: 0) {
+                Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 52, height: 53)
+                Text("Write a line")
+            }
+            .foregroundStyle(Color.soft)
+            .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Write a line")
     }
 
     /// A line keeps its row while its mark or place changes, so the page moves instead of jumping.
@@ -113,7 +128,6 @@ struct Row: View {
                     .focused($typing)
                     .submitLabel(.next)
                     .onSubmit { book.next() }
-                    .textInputAutocapitalization(.never)
                     .frame(minHeight: 53)
                     .accessibilityLabel("The line")
                     .accessibilityIdentifier("line")

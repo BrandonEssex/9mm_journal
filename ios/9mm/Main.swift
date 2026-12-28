@@ -87,7 +87,7 @@ struct Main: View {
 
     private func tab(_ name: String, _ icon: String, _ t: Book.Tab) -> some View {
         Button {
-            if t == .today, book.tab != .today || book.date != book.today { book.show(book.today) } else { book.tab = t }
+            if t == .week { book.thisWeek() } else if book.tab != .today || book.date != book.today { book.show(book.today) }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 20, weight: .medium)).frame(height: 24)
@@ -106,35 +106,51 @@ struct Main: View {
 struct Head: View {
     let book: Book
 
+    @State private var explaining = false
+    @State private var choosing = false
+
     var body: some View {
-        HStack(alignment: .lastTextBaseline) {
+        HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(small).font(.subheadline).foregroundStyle(Color.soft)
-                Text(big).font(.title.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                Text(small).font(.subheadline).foregroundStyle(Color.soft).monospacedDigit()
+                Text(big).font(.title.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
             }
-            Spacer()
-            if book.isShared == false {
-                Menu {
-                    Text("Turn on iCloud Drive in Settings to share these pages with a Mac. Until then they're only on this iPhone.")
-                } label: {
-                    Image(systemName: "icloud.slash").frame(width: 40, height: 40)
+            Spacer(minLength: 8)
+            button(book.tab == .today ? "The day before" : "The week before", "chevron.left") { book.turn(-1) }
+            button(book.tab == .today ? "The day after" : "The week after", "chevron.right") { book.turn(1) }
+            button("Undo", "arrow.uturn.backward") { book.undo() }.disabled(!book.canUndo)
+            Menu {
+                Button("How it works", systemImage: "questionmark.circle") { explaining = true }
+                Button("Go to a day", systemImage: "calendar") { choosing = true }
+                if book.isShared == false {
+                    Section { Text("Only on this iPhone. Turn on iCloud Drive in Settings to keep a copy there.") }
                 }
-                .foregroundStyle(Color.soft)
-                .accessibilityLabel("Not in iCloud")
+            } label: {
+                Image(systemName: "ellipsis").font(.title3).frame(width: 42, height: 44).contentShape(.rect)
             }
-            if book.tab == .today { Text("\(book.day.left) left").foregroundStyle(Color.soft).monospacedDigit() }
-            Button { book.undo() } label: {
-                Image(systemName: "arrow.uturn.backward").font(.title3).frame(width: 44, height: 40)
-            }
-            .disabled(!book.canUndo)
-            .accessibilityLabel("Undo")
+            .accessibilityLabel("More")
         }
-        .padding(.leading, 18).padding(.trailing, 10).padding(.top, 8).padding(.bottom, 6)
+        .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
+        .sheet(isPresented: $explaining) { Guide() }
+        .sheet(isPresented: $choosing) { GoTo(book: book) }
+    }
+
+    private func button(_ name: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { Image(systemName: icon).font(.title3).frame(width: 40, height: 44).contentShape(.rect) }
+            .accessibilityLabel(name)
     }
 
     private var small: String {
-        if book.tab == .week { return "This week" }
-        if book.date == book.today { return "Today" }
+        if book.tab == .week {
+            switch book.weekDate {
+            case book.today: return "This week"
+            case Dates.add(-7, to: book.today): return "Last week"
+            case Dates.add(7, to: book.today): return "Next week"
+            default: return Dates.date(book.weekDate).formatted(.dateTime.year())
+            }
+        }
+        if book.date == book.today { return book.day.left > 0 ? "Today, \(book.day.left) left" : "Today" }
+        if book.date == Dates.add(-1, to: book.today) { return "Yesterday" }
         if book.date == Dates.add(1, to: book.today) { return "Tomorrow" }
         return Dates.date(book.date).formatted(.dateTime.month(.wide).year())
     }

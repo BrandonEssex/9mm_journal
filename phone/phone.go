@@ -142,6 +142,17 @@ func (a *App) answer(q Ask) (*Answer, error) {
 			out.Days = append(out.Days, a.day(d))
 		}
 		return out, nil
+	case "kind": // what a line would be, if nothing else is picked for it
+		if l, ok := journal.Typed(q.Text); ok {
+			return &Answer{Text: markName(l.Mark)}, nil
+		}
+		return nil, nil
+	case "fresh": // nothing has been written yet, on any day
+		ds, err := a.j.Days()
+		if err == nil && len(ds) == 0 {
+			return &Answer{Text: "yes"}, nil
+		}
+		return nil, err
 	case "merge":
 		return a.merge(q.Files, q.Coming)
 	case "take":
@@ -314,12 +325,6 @@ func (a *App) text(r journal.Ref) (*Answer, error) {
 	return &Answer{Text: b.String()}, nil
 }
 
-// ours says a file is one that 9mm keeps.
-func ours(name string) bool {
-	d, ok := strings.CutSuffix(name, ".txt")
-	return ok && (d == "scrap" || d == "every" || journal.IsDate(d)) || name == ".kept" || name == ".letgo" || name == ".every"
-}
-
 // merge joins the shared folder's files with the ones on this phone. The phone's are written here; the ones the shared
 // folder should get come back in the answer.
 //
@@ -355,7 +360,7 @@ func (a *App) merge(shared map[string]string, coming []string) (*Answer, error) 
 	}
 	out := &Answer{Files: map[string]string{}}
 	for _, n := range names {
-		if !ours(n) || slices.Contains(coming, n) {
+		if !journal.Ours(n) || slices.Contains(coming, n) {
 			continue
 		}
 		m, err := a.dir.Read(n)
@@ -401,7 +406,7 @@ func (a *App) take(files map[string]string) error {
 	}
 	defer unlock()
 	for n, s := range files {
-		if !ours(n) {
+		if !journal.Ours(n) {
 			continue
 		}
 		m, err := a.dir.Read(n)
@@ -430,7 +435,7 @@ func (a *App) merged(files map[string]string) error {
 }
 
 func (a *App) keep(name string, data []byte) error {
-	if !ours(name) {
+	if !journal.Ours(name) {
 		return fmt.Errorf("%q isn't a page", name)
 	}
 	unlock, err := a.base.Lock()

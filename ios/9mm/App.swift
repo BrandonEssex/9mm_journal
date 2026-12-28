@@ -44,7 +44,13 @@ extension Book {
     /// The person's own pages, or with -demo made-up ones that are thrown away.
     static func start() -> Book {
         let files = FileManager.default
-        guard ProcessInfo.processInfo.arguments.contains("-demo") else {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-new") { // a first launch, on pages that are thrown away
+            let home = files.temporaryDirectory.appending(path: "new-\(UUID().uuidString)")
+            try? files.createDirectory(at: home.appending(path: "mac"), withIntermediateDirectories: true)
+            return Book(pages: home, shared: Shared(folder: home.appending(path: "mac")))
+        }
+        guard args.contains("-demo") else {
             return Book(pages: .applicationSupportDirectory.appending(path: "9mm"), shared: Shared())
         }
         let home = files.temporaryDirectory.appending(path: "demo-\(UUID().uuidString)")

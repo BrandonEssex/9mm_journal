@@ -257,3 +257,9 @@ func overlay(b, m, t []rune) (string, bool) {
 	// a word that one side wrote right up against the other's is not a place of its own
 	return strings.TrimRight(string(out), " "), true
 }
+
+// Ours says a file is one that 9mm keeps.
+func Ours(name string) bool {
+	d, ok := strings.CutSuffix(name, ".txt")
+	return ok && (d == "scrap" || d == "every" || IsDate(d)) || name == ".kept" || name == ".letgo" || name == everyDone
+}

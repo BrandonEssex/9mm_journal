@@ -48,32 +48,50 @@ fi
 
 tar -xzf "$tmp/$file" -C "$tmp" 9mm
 mkdir -p "$bin"
+had=
+[ -e "$bin/9mm" ] && had=1
 # A new file each time: a Mac won't run a program that was written over in place.
 rm -f "$bin/9mm"
 mv "$tmp/9mm" "$bin/9mm"
 chmod 755 "$bin/9mm"
 "$bin/9mm" --version
 
+first=$(command -v 9mm || true)
+if [ -n "$first" ] && [ "$first" != "$bin/9mm" ]; then
+  echo "Another 9mm comes first when you type it: $first"
+  return
+fi
+
+new=
 case ":$PATH:" in
-  *":$bin:"*)
-    first=$(command -v 9mm || true)
-    if [ -n "$first" ] && [ "$first" != "$bin/9mm" ]; then
-      echo "Another 9mm comes first when you type it: $first"
-    else
-      echo "Type 9mm to open it."
+  *":$bin:"*) ;;
+  *)
+    # The terminal has to be told where to look. That's one line in its startup file, added once.
+    new=1
+    mark="# so the terminal finds 9mm"
+    case ${SHELL:-} in
+      */fish) rc=${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish line="fish_add_path \"$bin\"" ;;
+      */zsh) rc=${ZDOTDIR:-$HOME}/.zprofile ;;
+      */bash) rc=$HOME/.bashrc; [ "$os" = darwin ] && rc=$HOME/.bash_profile ;;
+      *) rc=$HOME/.profile ;;
+    esac
+    line=${line:-"export PATH=\"$bin:\$PATH\""}
+    if ! grep -qsF "$line" "$rc"; then
+      mkdir -p "$(dirname "$rc")"
+      printf '\n%s %s\n' "$line" "$mark" >> "$rc" || no "it's in $bin, but $rc couldn't be changed. Add this to it: $line"
+      echo "Added a line to $rc, so your terminal finds it."
     fi
     ;;
-  *)
-    rc=.profile
-    case ${SHELL:-} in */zsh) rc=.zprofile ;; */bash) [ "$os" = darwin ] && rc=.bash_profile ;; esac
-    echo "It's in $bin, which your terminal doesn't look in yet. Paste this, then type 9mm:"
-    echo
-    case ${SHELL:-} in
-      */fish) echo "  fish_add_path $bin" ;;
-      *) echo "  echo 'export PATH=\"$bin:\$PATH\"' >> ~/$rc && . ~/$rc" ;;
-    esac
-    ;;
 esac
+
+# The first time, open it, when there's a person at a terminal to see it.
+if [ -z "$had" ] && [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
+  "$bin/9mm" < /dev/tty || true
+  echo "Your pages are saved in ${JOURNAL_9MM:-$HOME/9mm_journal}."
+fi
+if [ -n "$new" ]; then echo "Open a new terminal window and type 9mm to open it."
+else echo "Type 9mm to open it."
+fi
 }
 
 main # last, so half a download does nothing
