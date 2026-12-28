@@ -13,7 +13,7 @@ struct AddLine: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard Book.main.jot(line) else { throw Problem.empty }
-        await Book.main.join()
+        await Book.main.join(within: 20) // it's on this phone already, so a slow iCloud doesn't hold up the answer
         return .result(dialog: "It's on today's page.")
     }
 }

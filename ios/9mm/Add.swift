@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// Quick add. The words come first, and everything else is one tap that can be left alone.
@@ -10,26 +11,43 @@ struct Add: View {
     @State private var guess = Mark.task
     @State private var date = ""
     @State private var under: Ref?
+    @State private var choosing = false
+    /// What was just added, for a moment.
+    @State private var added: String?
+    @State private var adds = 0
+    @State private var high: CGFloat = 282
+
+    init(book: Book) {
+        self.book = book
+        _date = State(initialValue: book.tab == .today ? book.date : book.today)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Add a line").font(.headline).accessibilityAddTraits(.isHeader)
+                if let added {
+                    Label(added, systemImage: "checkmark").font(.headline).foregroundStyle(Color.act).transition(.opacity)
+                } else {
+                    Text("Add a line").font(.headline).accessibilityAddTraits(.isHeader)
+                }
                 Spacer()
-                Button("Done") { dismiss() }.frame(minHeight: 44)
+                Button("Done") { dismiss() }.frame(minHeight: 44) // what's still in the field is added on the way out
             }
-            HStack(spacing: 12) {
-                Field(text: $words, name: "The line", id: "new", hint: "Fix the tap, or 3pm dentist", style: .title3, key: .send, entered: save)
+            HStack(alignment: .bottom, spacing: 12) {
+                Field(text: $words, name: "The line", id: "new", hint: "Fix the tap, or 3pm dentist", style: .title3, key: .send, pasted: paste, entered: enter)
                     .frame(minHeight: 44)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.act).frame(height: 2) }
-                Button(action: save) {
+                Button(action: enter) {
                     Text("Add").bold().padding(.horizontal, 20).frame(minHeight: 46)
                         .background(Color.act, in: .capsule).foregroundStyle(Color.onAct)
                 }
                 .buttonStyle(Dim())
                 .disabled(words.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .onChange(of: words) { guess = book.kind(words) }
+            .onChange(of: words) {
+                guess = book.kind(words)
+                book.hold(words, on: date)
+            }
             chips {
                 ForEach(Mark.kinds, id: \.self) { m in
                     Chip(on: (mark ?? guess) == m) { mark = m } label: {
@@ -43,6 +61,9 @@ struct Add: View {
                     Chip(on: date == d) { (date, under) = (d, nil) } label: {
                         Text(n == 0 ? "Today" : n == 1 ? "Tomorrow" : Dates.date(d).formatted(.dateTime.weekday(.wide)))
                     }
+                }
+                Chip(on: far) { choosing = true } label: {
+                    if far { Text(Dates.date(date).formatted(.dateTime.month(.abbreviated).day())) } else { Label("Another day", systemImage: "calendar") }
                 }
             }
             if date == book.date, !roots.isEmpty {
@@ -58,27 +79,67 @@ struct Add: View {
             }
         }
         .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 10)
+        .fixedSize(horizontal: false, vertical: true)
+        .background { GeometryReader { g in Color.clear.onAppear { high = g.size.height }.onChange(of: g.size.height) { high = $1 } } }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.paper)
         .foregroundStyle(Color.ink)
         .tint(Color.act)
-        .presentationDetents([.height(date == book.date && !roots.isEmpty ? 282 : 226)])
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1) // any larger and the keyboard leaves no room for it
+        .presentationDetents([.height(high)])
         .presentationBackground(Color.paper)
-        .onAppear {
-            date = book.tab == .today ? book.date : book.today
-            }
+        .sheet(isPresented: $choosing) { PickDay(date: date) { (date, under) = ($0, nil) } }
+        .onChange(of: book.today) { was, now in if date == was { date = now } } // midnight
+        .onDisappear {
+            save()
+            book.hold("", on: date)
+        }
     }
+
+    /// It's not one of the days that have a button.
+    private var far: Bool { !(book.today...Dates.add(7, to: book.today)).contains(date) }
 
     private var roots: [Line] { book.day.lines.filter { $0.depth == 0 && $0.mark != .plain && $0.mark != .done } }
 
+    /// Return and Add. With nothing written, they're done.
+    private func enter() {
+        if words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dismiss() } else { save() }
+    }
+
     private func save() {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return dismiss() }
-        let parent = under.flatMap { u in book.day.lines.first { $0.ref == u } }
-        if book.add(text, mark, on: date, under: under) {
+        guard !text.isEmpty else { return }
+        keeping {
+            guard book.add(text, mark, on: date, under: under) else { return }
             (words, mark) = ("", nil)
-            // the lines may have moved down, so the one it goes under is found again
-            under = parent.flatMap { p in book.day.lines.first { $0.text == p.text && $0.mark == p.mark && $0.depth == 0 }?.ref }
+            tell("Added to \(Dates.say(date))")
+        }
+    }
+
+    /// A list from another app goes where the line would have gone.
+    private func paste(_ text: String) {
+        save()
+        keeping {
+            let n = book.paste(text, on: date, at: under, by: 0)
+            if n > 0 { tell("\(n) added to \(Dates.say(date))") }
+        }
+    }
+
+    /// The lines may move down, so the one that new lines go under is found again.
+    private func keeping(_ act: () -> Void) {
+        let parent = under.flatMap { u in book.day.lines.first { $0.ref == u } }
+        act()
+        under = parent.flatMap { p in book.day.lines.first { $0.text == p.text && $0.mark == p.mark && $0.depth == 0 }?.ref }
+    }
+
+    private func tell(_ what: String) {
+        adds += 1
+        let mine = adds
+        withAnimation { added = what }
+        AccessibilityNotification.Announcement(what).post()
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if mine == adds { withAnimation { added = nil } }
         }
     }
 

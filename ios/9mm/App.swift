@@ -10,6 +10,10 @@ struct NineApp: App {
             Main(book: book)
                 .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil) // for the tests
                 .task { await watch() }
+                // midnight, or another time zone, with the app open
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    Task { await book.wake() }
+                }
         }
         .onChange(of: phase) { _, now in
             switch now {

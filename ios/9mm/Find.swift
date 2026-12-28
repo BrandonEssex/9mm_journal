@@ -61,7 +61,10 @@ struct Find: View {
         .foregroundStyle(Color.ink)
         .tint(Color.act)
         .presentationBackground(Color.paper)
-        .task(id: words) { answer = book.find(words) }
+        .task(id: words) {
+            if answer.days != nil { try? await Task.sleep(for: .milliseconds(120)) } // not for every letter
+            if !Task.isCancelled { answer = book.find(words) }
+        }
         .onAppear { typing = words.isEmpty }
     }
 

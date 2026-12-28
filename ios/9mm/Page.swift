@@ -41,10 +41,11 @@ struct Page: View {
                         .listRowSeparatorTint(Color.rule)
                         .listRowBackground(row.line.ref == book.picked ? Color.pick : Color.paper)
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             Button("Under", systemImage: "arrow.right.to.line") { book.nest(1, row.line) }.tint(Color.act)
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if row.line.depth > 0 {
                                 Button("Out", systemImage: "arrow.left.to.line") { book.nest(-1, row.line) }.tint(Color.act)
                             }
@@ -53,7 +54,7 @@ struct Page: View {
                         .contextMenu { menu(row.line) }
                 }
                 Group {
-                    if book.fresh { Welcome(book: book) } else if book.editing == nil { blank }
+                    if book.fresh, book.editing == nil { Welcome(book: book) } else if book.editing == nil { blank }
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden, edges: .bottom)
@@ -72,6 +73,10 @@ struct Page: View {
                     try? await Task.sleep(for: .milliseconds(400))
                     withAnimation { scroll.scrollTo(id) }
                 }
+            }
+            .onChange(of: book.words.count / 8) { // a long line has more rows as it goes
+                guard let r = book.editing, let id = rows.first(where: { $0.line.ref == r })?.id else { return }
+                scroll.scrollTo(id)
             }
         }
     }
@@ -107,7 +112,8 @@ struct Page: View {
     @ViewBuilder
     private func menu(_ l: Line) -> some View {
         if l.mark != .plain {
-            Section("Make it a") {
+            Button("Edit", systemImage: "pencil") { book.edit(l) }
+            Section("Change to") {
                 ForEach(Mark.kinds.filter { $0 != l.mark }, id: \.self) { m in Button(m.name) { book.mark(l, m) } }
             }
         }
@@ -118,7 +124,13 @@ struct Page: View {
         ForEach(projects(l), id: \.self) { p in
             Button("Everything with \(p)", systemImage: "magnifyingglass") { finding = p }
         }
-        Menu("Move to", systemImage: "calendar") { DayMenu(book: book, line: l) }
+        if l.goes { Menu("Move", systemImage: "calendar") { DayMenu(book: book, line: l) } }
+        if l.mark != .plain, UIPasteboard.general.hasStrings {
+            Button("Paste under it", systemImage: "doc.on.clipboard") {
+                if let text = UIPasteboard.general.string { book.paste(text, under: l) }
+            }
+        }
+        Button("Delete", systemImage: "trash", role: .destructive) { book.drop(l) }
     }
 }
 
@@ -131,9 +143,11 @@ struct Row: View {
             Button { book.toggle(line) } label: {
                 MarkView(mark: line.mark).frame(width: 52, height: 53).contentShape(.rect)
             }
-            .accessibilityLabel(line.mark == .done ? "Not done" : line.mark.name)
+            .accessibilityLabel(line.mark == .done ? "Finished" : line.mark.name)
+            .accessibilityHint(line.mark == .done ? "Opens it again" : line.mark == .task || line.mark == .waiting ? "Ticks it off" : "")
             if book.editing == line.ref {
-                Field(text: $book.words, name: "The line", id: "line") { book.next() }
+                Field(text: $book.words, name: "The line", id: "line", pasted: { book.paste($0) }) { book.next() }
+                    .padding(.trailing, 16)
                     .frame(maxWidth: .infinity, minHeight: 53)
             } else {
                 Button { book.pick(line) } label: {
@@ -142,9 +156,11 @@ struct Row: View {
                         .foregroundStyle(line.mark == .done || line.mark == .waiting ? Color.soft : Color.ink)
                         .multilineTextAlignment(.leading)
                         .padding(.vertical, 6)
+                        .padding(.trailing, line.kids > 0 ? 0 : 16)
                         .frame(maxWidth: .infinity, minHeight: 53, alignment: .leading)
                         .contentShape(.rect)
                 }
+                .accessibilityValue(line.mark == .task || line.mark == .plain ? "" : line.mark.name)
             }
             if line.kids > 0 {
                 Button { withAnimation(.snappy) { book.fold(line) } } label: {

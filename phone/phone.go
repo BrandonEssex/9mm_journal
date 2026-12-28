@@ -80,6 +80,9 @@ type Answer struct {
 	Files    map[string]string `json:"files,omitempty"`
 	Scraps   []Scrap           `json:"scraps,omitempty"`
 	Projects []string          `json:"projects,omitempty"`
+	At       int               `json:"at"`
+	Deep     int               `json:"deep"`
+	Count    int               `json:"count"` // how many lines were written
 }
 
 // Call answers one question.
@@ -139,6 +142,17 @@ func (a *App) answer(q Ask) (*Answer, error) {
 	case "roll":
 		_, err := a.j.Roll(q.Today)
 		return nil, err
+	case "tidy":
+		return nil, a.tidy()
+	case "place": // where a line that's about to be written goes: which line it comes before, and how deep it is
+		if q.Ref == nil {
+			ls, err := a.j.Day(q.Date)
+			return &Answer{At: len(ls)}, err
+		}
+		at, _, deep, err := a.j.Place(q.Ref.ref(), q.By)
+		return &Answer{At: at, Deep: max(0, deep+1-q.By)}, err
+	case "paste":
+		return a.paste(q)
 	case "day":
 		return &Answer{Days: []Day{a.day(q.Date)}}, nil
 	case "week":
@@ -213,11 +227,25 @@ func (a *App) line(q Ask) (*Answer, error) {
 		if text == "" {
 			return nil, nil
 		}
-		same(func(l journal.Line) journal.Line { return l.Set(l.Mark, text) })
+		same(func(l journal.Line) journal.Line {
+			// "milk" that becomes "3pm milk" is an event now, as long as nobody had picked the kind by hand
+			if was, ok := journal.Typed(l.Text); ok && was.Mark == l.Mark {
+				if now, ok := journal.Typed(text); ok && now.Mark != journal.Done {
+					return l.Set(now.Mark, now.Text)
+				}
+			}
+			return l.Set(l.Mark, text)
+		})
 	case "mark":
 		m, ok := marks[q.Mark]
 		if !ok {
 			return nil, fmt.Errorf("no mark called %q", q.Mark)
+		}
+		if m == journal.Task && journal.ParseLine(q.Ref.Raw).Mark == journal.Waiting {
+			if u, err = a.j.Wait(r); err == nil { // the days it waited aren't held against it
+				at = a.now(r)
+			}
+			break
 		}
 		same(func(l journal.Line) journal.Line { return l.Set(m, l.Text) })
 	case "toggle":
@@ -245,6 +273,52 @@ func (a *App) line(q Ask) (*Answer, error) {
 	}
 	a.did(u)
 	return &Answer{Ref: from(at)}, nil
+}
+
+// paste writes a list that was copied somewhere else: every row a line, and what's under what stays that way.
+func (a *App) paste(q Ask) (*Answer, error) {
+	rows := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(q.Text), "\n")
+	add := journal.Outline(rows, journal.Copied)
+	if len(add) == 0 {
+		return nil, nil
+	}
+	var u journal.Undo
+	var last journal.Ref
+	var err error
+	if q.Ref != nil {
+		u, last, err = a.j.Under(q.Ref.ref(), q.By, add...)
+	} else if !journal.IsDate(q.Date) {
+		return nil, fmt.Errorf("%q isn't a day", q.Date)
+	} else if u, err = a.j.Add(q.Date, add...); err == nil {
+		var ls []journal.Line
+		ls, err = a.j.Day(q.Date)
+		last = journal.Ref{File: q.Date + ".txt", Index: len(ls) - 1, Raw: add[len(add)-1].Raw}
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.did(u)
+	return &Answer{Ref: from(last), Count: len(add)}, nil
+}
+
+// tidy takes away the "…" that the first build of the app could leave behind when it was closed while a line was
+// being written.
+func (a *App) tidy() error {
+	days, err := a.j.Days()
+	if err != nil {
+		return err
+	}
+	for _, d := range days[max(0, len(days)-30):] {
+		for _, f := range a.j.Written(d) {
+			if f.Line.Text == "…" {
+				if _, err := a.j.Change(f.Ref, func(journal.Line) *journal.Line { return nil }); err != nil {
+					return err
+				}
+				break // the lines after it have moved up; the rest wait for the next time
+			}
+		}
+	}
+	return nil
 }
 
 // now is a line after its mark changed: the words are the same and so is the place.
@@ -368,6 +442,7 @@ func (a *App) merge(shared map[string]string, coming []string) (*Answer, error) 
 		}
 	}
 	out := &Answer{Files: map[string]string{}}
+	three := map[string]*copies{}
 	for _, n := range names {
 		if !journal.Ours(n) || slices.Contains(coming, n) {
 			continue
@@ -393,6 +468,9 @@ func (a *App) merge(shared map[string]string, coming []string) (*Answer, error) 
 				now = nil
 			}
 		}
+		if there || n == ".letgo" {
+			three[n] = &copies{string(base), string(m), t}
+		}
 		if string(now) != string(m) {
 			if err := a.dir.Write(n, now); err != nil {
 				return out, err
@@ -404,7 +482,7 @@ func (a *App) merge(shared map[string]string, coming []string) (*Answer, error) 
 			return out, err
 		}
 	}
-	return out, nil
+	return out, a.settle(three, coming, out.Files)
 }
 
 // take joins copies that iCloud set aside, when two devices saved a file at the same moment, into the ones on this phone.

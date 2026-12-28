@@ -228,6 +228,9 @@ func (a *App) search(text string) (*Answer, error) {
 		if n := len(out.Days); n == 0 || out.Days[n-1].Date != f.Date {
 			out.Days = append(out.Days, Day{Date: f.Date})
 		}
+		if out.Count++; out.Count > 200 { // more than anyone reads through; another word narrows it down
+			break
+		}
 		d := &out.Days[len(out.Days)-1]
 		d.Lines = append(d.Lines, Line{Ref: *from(f.Ref), Mark: markName(f.Line.Mark), Text: journal.Clean(f.Line.Text)})
 	}

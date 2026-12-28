@@ -1,3 +1,4 @@
+import Accessibility
 import Foundation
 import Observation
 
@@ -15,18 +16,26 @@ final class Book {
     private(set) var fresh = false
     /// A day in the week that's showing.
     private(set) var weekDate = Dates.name(.now)
-    var tab = Tab.today { didSet { if tab != oldValue { stop(); load() } } }
+    var tab = Tab.today { didSet { if tab != oldValue { stop(); leave(); load() } } }
 
     /// The line the bar at the bottom is about.
     private(set) var picked: Ref?
     /// The line being written, and its words so far.
     private(set) var editing: Ref?
-    var words = ""
-    /// A new line that nothing has been written on yet. It goes away if it stays that way.
-    private var blank = false
+    var words = "" { didSet { if new != nil { hold(words, on: day.date) } } }
+
+    /// A new line is only on the screen until it's finished: which line it goes under or beside, and where that is.
+    private struct New {
+        var ref: Ref?, by: Int, mark: Mark
+        var at: Int, deep: Int
+    }
+    private var new: New?
+    private var newRef: Ref { Ref(date: day.date, at: -1, raw: "") }
 
     /// The quick add sheet is up.
     var adding = false
+    /// The line that a day is being picked for.
+    var sending: Line?
 
     /// Words being written on the scrap sheet: where, and the ones they take the place of.
     struct Scribble: Hashable { var x: Int, y: Int, scrap: Scrap? }
@@ -36,19 +45,29 @@ final class Book {
 
     private var folded: Set<String> = []
     private(set) var message: String?
+    /// The message is about something that one press can take back.
+    private(set) var takesBack = false
     private var messages = 0
 
     private let shared: Shared
+    /// Words that aren't on a page yet, in case the app is closed while they're being written.
+    private let draft: URL
     private(set) var isShared: Bool?
     private var joining = false
     private var again = false
 
     init(pages: URL, shared: Shared) {
         self.shared = shared
+        draft = pages.appending(path: "draft.txt")
         day = Day(date: Dates.name(.now), lines: [], left: 0)
         let dir = pages.appending(path: "pages").path, base = pages.appending(path: "shared").path
         for d in [dir, base] { try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true) }
         _ = Core.ask(Ask(do: "open", dir: dir, base: base))
+        _ = Core.ask(Ask(do: "tidy"))
+        if let kept = try? String(contentsOf: draft, encoding: .utf8), let cut = kept.firstIndex(of: "\n") {
+            let a = Core.ask(Ask(do: "add", date: String(kept[..<cut]), text: String(kept[kept.index(after: cut)...]), by: 0))
+            if a.error == nil { hold("", on: today) }
+        }
         load()
     }
 
@@ -56,10 +75,20 @@ final class Book {
 
     var date: String { day.date }
 
+    /// The day's lines, with the one that's being written among them.
+    private var page: [Line] {
+        var out = day.lines
+        if let n = new {
+            let i = out.firstIndex { $0.ref.at >= n.at } ?? out.count
+            out.insert(Line(ref: newRef, depth: n.deep, kids: 0, mark: n.mark, text: ""), at: i)
+        }
+        return out
+    }
+
     /// The lines on the page that aren't folded away.
     var lines: [Line] {
         var hidden = Int.max
-        return day.lines.filter { l in
+        return page.filter { l in
             if l.depth > hidden { return false }
             hidden = isFolded(l) ? l.depth : .max
             return true
@@ -70,10 +99,11 @@ final class Book {
 
     func fold(_ l: Line) { folded.formSymmetricDifference([l.ref.date + l.text]) }
 
-    var pickedLine: Line? { picked.flatMap { p in day.lines.first { $0.ref == p } } }
+    var pickedLine: Line? { picked.flatMap { p in page.first { $0.ref == p } } }
 
     /// Under and Out are off when there's nowhere to go.
     var canNest: Bool {
+        if let n = new { return n.ref != nil && n.by > 0 }
         guard let l = pickedLine, let i = day.lines.firstIndex(of: l), i > 0 else { return false }
         return day.lines[..<i].last { $0.depth <= l.depth }.map { $0.depth == l.depth && $0.mark != .plain } ?? false
     }
@@ -84,6 +114,7 @@ final class Book {
         if tab == .scrap { scraps = Core.ask(Ask(do: "scrap")).scraps ?? [] }
         let a = Core.ask(Ask(do: "day", date: day.date))
         if let d = a.days?.first { day = d }
+        if var n = new, let p = spot(n.ref, n.by) { (n.at, n.deep) = p; new = n }
         fresh = day.lines.isEmpty && Core.ask(Ask(do: "fresh")).text != nil
         canUndo = a.undo
     }
@@ -102,18 +133,25 @@ final class Book {
 
     func show(_ date: String) {
         stop()
+        leave()
         day = Day(date: date, lines: [], left: 0)
         tab = .today
         load()
     }
 
-    /// Says something for a moment.
-    func say(_ text: String, for time: Duration = .seconds(3)) {
+    /// A task that was written or opened again on an older page comes along to today when that page is left.
+    private func leave() {
+        if day.date < today { _ = Core.ask(Ask(do: "roll", today: today)) }
+    }
+
+    /// Says something for a moment, with a button that takes it back when it can be.
+    func say(_ text: String, undo: Bool = false, for time: Duration = .seconds(3)) {
         messages += 1
         let mine = messages
-        message = text
+        (message, takesBack) = (text, undo)
+        AccessibilityNotification.Announcement(text).post()
         Task {
-            try? await Task.sleep(for: time)
+            try? await Task.sleep(for: undo ? .seconds(6) : time)
             if mine == messages { message = nil }
         }
     }
@@ -122,10 +160,11 @@ final class Book {
 
     @discardableResult
     private func act(_ ask: Ask) -> Answer? {
+        if takesBack { (message, takesBack) = (nil, false) } // undo would be about this now
         let a = Core.ask(ask)
         load()
         if let e = a.error {
-            say(e == "changed" ? "That line changed somewhere else." : e)
+            say(e == "changed" ? "That line changed somewhere else." : "That didn't work. Nothing was changed.")
             return nil
         }
         join(after: .seconds(1))
@@ -134,49 +173,60 @@ final class Book {
 
     func pick(_ l: Line) {
         if editing != nil { finish() }
-        guard let l = day.lines.first(where: { $0.ref == l.ref }) else { return }
-        if picked == l.ref, l.mark != .plain { edit(l.ref, l.text) } else { picked = l.ref }
+        // a line above it may just have been written
+        guard let l = day.lines.first(where: { $0.ref == l.ref }) ?? day.lines.first(where: { $0.ref.raw == l.ref.raw }) else { return }
+        if picked == l.ref { edit(l) } else { picked = l.ref }
     }
 
-    private func edit(_ r: Ref, _ text: String, blank: Bool = false) {
-        (editing, picked, words, self.blank) = (r, r, text, blank)
+    func edit(_ l: Line) {
+        if l.mark != .plain { open(l.ref, l.text) }
     }
+
+    private func open(_ r: Ref, _ text: String) { (editing, picked, words) = (r, r, text) }
 
     /// Puts down what was being written.
     @discardableResult
     func finish() -> Ref? {
         guard let r = editing else { return picked }
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        let was = day.lines.first { $0.ref == r }?.text
-        editing = nil
+        let was = day.lines.first { $0.ref == r }?.text, n = new
+        (editing, new) = (nil, nil)
         if text.isEmpty {
-            if blank { act(Ask(do: "undo")) }
             picked = nil
-        } else if blank {
-            // the empty line was only on screen's behalf: write it for real, as one step to undo
-            act(Ask(do: "undo"))
+        } else if let n {
             let first = fresh
-            picked = write(text)
-            if first { tip() }
+            picked = write(text, n)
+            if first, picked != nil { tip() }
         } else if text != was {
-            picked = act(Ask(do: "words", ref: r, text: text))?.ref
+            // when the line has changed on the Mac meanwhile, both stay
+            picked = act(Ask(do: "words", ref: r, text: text))?.ref ?? act(Ask(do: "add", date: day.date, text: text, by: 0))?.ref
         }
-        blank = false
+        if n != nil, text.isEmpty || picked != nil { hold("", on: day.date) }
         return picked
+    }
+
+    private func write(_ text: String, _ n: New) -> Ref? {
+        // a task has no mark sent along, so "3pm dentist" can be an event and "- it drips" a note
+        let mark = n.mark == .task ? nil : n.mark
+        if let r = act(Ask(do: "add", date: day.date, ref: n.ref, text: text, mark: mark, by: n.by))?.ref { return r }
+        // the line it was to go under is gone, or there's nothing here but a dash
+        return act(Ask(do: "add", date: day.date, text: text, mark: n.mark, by: 0))?.ref
+    }
+
+    /// Keeps words that aren't on a page yet. With none there's nothing to keep.
+    func hold(_ text: String, on date: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
+            try? FileManager.default.removeItem(at: draft)
+        } else {
+            try? Data((date + "\n" + text).utf8).write(to: draft)
+        }
     }
 
     func stop() {
         finishScrap()
         finish()
         (picked, pickedScrap) = (nil, nil)
-    }
-
-    /// Where the new line that's being written goes.
-    private var place: (ref: Ref?, by: Int, mark: Mark) = (nil, 0, .task)
-
-    private func write(_ text: String) -> Ref? {
-        // a task has no mark sent along, so "3pm dentist" can be an event and "- it drips" a note
-        act(Ask(do: "add", date: day.date, ref: place.ref, text: text, mark: place.mark == .task ? nil : place.mark, by: place.by))?.ref
     }
 
     private func tip() { say("Tap the dot when it's done.", for: .seconds(6)) }
@@ -194,67 +244,76 @@ final class Book {
         }
     }
 
+    /// Where a new line would go: before which line of the file, and how deep.
+    private func spot(_ ref: Ref?, _ by: Int) -> (at: Int, deep: Int)? {
+        let a = Core.ask(Ask(do: "place", date: day.date, ref: ref, by: by))
+        return a.error == nil ? (a.at, a.deep) : nil
+    }
+
     private func begin(_ ref: Ref?, by: Int, mark: Mark = .task) {
-        place = (ref, by, mark)
-        // the journal doesn't keep a line with no words, so this one has a dot until it has some
-        if let r = write("…") { edit(r, "", blank: true) }
+        guard let p = spot(ref, by) else { return }
+        new = New(ref: ref, by: by, mark: mark, at: p.at, deep: p.deep)
+        open(newRef, "")
     }
 
     /// Next: the line after this one, beside it.
     func next() {
         guard let l = editing else { return }
         guard !words.trimmingCharacters(in: .whitespaces).isEmpty else { return stop() }
-        let mark = day.lines.first { $0.ref == l }?.mark ?? .task
-        if let r = finish() { begin(r, by: 1, mark: mark == .done ? .task : mark) }
+        let mark = new?.mark ?? day.lines.first { $0.ref == l }?.mark
+        if let r = finish() { begin(r, by: 1, mark: mark == .note ? .note : .task) }
     }
 
     func addUnder() {
         guard let r = finish() else { return }
-        if let l = pickedLine { folded.remove(l.ref.date + l.text) }
+        if let l = pickedLine { unfold(l) }
         begin(r, by: 0)
     }
 
-    /// Under (1) or Out (-1). A line that's being written stays open.
+    private func unfold(_ l: Line) { folded.remove(l.ref.date + l.text) }
+
+    /// Under (1) or Out (-1), for the picked line or for this one. A line that's being written stays open.
     func nest(_ by: Int, _ line: Line? = nil) {
-        let open = editing != nil, text = words
-        if open, text.trimmingCharacters(in: .whitespaces).isEmpty {
-            if blank, let r = place.ref {
-                guard place.by - by >= 0 else { return }
-                act(Ask(do: "undo"))
-                let new = act(Ask(do: "add", date: day.date, ref: r, text: "…", mark: place.mark, by: place.by - by))
-                if let n = new?.ref { place.by -= by; edit(n, "", blank: true) } else { editing = nil }
-            }
+        if line == nil, let n = new {
+            guard n.ref != nil, n.by >= by, by > 0 || n.deep > 0, let p = spot(n.ref, n.by - by) else { return }
+            new = New(ref: n.ref, by: n.by - by, mark: n.mark, at: p.at, deep: p.deep)
             return
         }
-        finish()
-        guard let r = line?.ref ?? picked else { return }
+        let open = line == nil && editing != nil, text = words
+        let mine = line == nil || line?.ref == editing, put = finish()
+        guard let r = mine ? put : line?.ref else { return }
         let to = act(Ask(do: "nest", ref: r, by: by))?.ref
-        if line == nil { picked = to }
-        if open, let to { edit(to, text) }
+        if mine { picked = to }
+        if open, let to { self.open(to, text) }
+    }
+
+    /// Where a line is, once what was being written is on the page.
+    private func put(_ l: Line) -> Ref {
+        let mine = editing == l.ref, r = finish()
+        stop()
+        return mine ? r ?? l.ref : l.ref
     }
 
     func toggle(_ l: Line) {
-        let mine = picked == l.ref
-        if editing != nil { finish() }
+        let mine = picked == l.ref, open = editing == l.ref, put = finish()
+        guard let r = open ? put : l.ref else { return }
         switch l.mark {
         case .task, .waiting, .done:
-            let to = act(Ask(do: "toggle", ref: l.ref))?.ref
+            let to = act(Ask(do: "toggle", ref: r))?.ref
             if mine { picked = to }
-        default: picked = l.ref
+        default: picked = r
         }
     }
 
-    func mark(_ l: Line, _ m: Mark) { stop(); act(Ask(do: "mark", ref: l.ref, mark: m)) }
-    func slide(_ l: Line, _ by: Int) { stop(); act(Ask(do: "slide", ref: l.ref, by: by)) }
+    func mark(_ l: Line, _ m: Mark) { act(Ask(do: "mark", ref: put(l), mark: m)) }
+    func slide(_ l: Line, _ by: Int) { act(Ask(do: "slide", ref: put(l), by: by)) }
 
     func move(_ l: Line, to date: String) {
-        stop()
-        if act(Ask(do: "move", date: date, ref: l.ref)) != nil { say("On \(Dates.date(date).formatted(.dateTime.weekday(.wide))) now.") }
+        if act(Ask(do: "move", date: date, ref: put(l))) != nil { say("Moved to \(Dates.say(date))", undo: true) }
     }
 
     func drop(_ l: Line) {
-        stop()
-        if act(Ask(do: "drop", ref: l.ref)) != nil { say("Deleted. Undo is at the top.") }
+        if act(Ask(do: "drop", ref: put(l))) != nil { say("Deleted", undo: true) }
     }
 
     func undo() {
@@ -266,13 +325,37 @@ final class Book {
 
     func add(_ text: String, _ mark: Mark?, on date: String, under: Ref?) -> Bool {
         let first = fresh
-        let a = act(Ask(do: "add", date: date, ref: under, text: text, mark: mark, by: 0))
-        if a?.ref != nil, date != day.date || tab != .today {
-            say("Added to \(date == today ? "today" : Dates.date(date).formatted(.dateTime.weekday(.wide))).")
-        } else if first, a?.ref != nil {
-            tip()
+        let ref = act(Ask(do: "add", date: date, ref: under, text: text, mark: mark, by: 0))?.ref
+            ?? act(Ask(do: "add", date: date, text: text, mark: mark ?? .task, by: 0))?.ref
+        if first, ref != nil { tip() }
+        if date < today { act(Ask(do: "roll", today: today)) }
+        return ref != nil
+    }
+
+    // MARK: Lists from other apps
+
+    /// Every row a line, under this one.
+    func paste(_ text: String, under l: Line) {
+        unfold(l)
+        paste(text, on: day.date, at: put(l), by: 0)
+    }
+
+    /// The same while a line is being written: in its place when it's still empty, and otherwise under it.
+    func paste(_ text: String) {
+        if let n = new, words.trimmingCharacters(in: .whitespaces).isEmpty {
+            stop()
+            paste(text, on: day.date, at: n.ref, by: n.by)
+        } else if let r = finish() {
+            paste(text, on: day.date, at: r, by: 0)
         }
-        return a?.ref != nil
+    }
+
+    @discardableResult
+    func paste(_ text: String, on date: String, at ref: Ref?, by: Int) -> Int {
+        let n = act(Ask(do: "paste", date: date, ref: ref, text: text, by: by))?.count ?? 0
+        picked = nil
+        if n > 0 { say(n == 1 ? "1 line added" : "\(n) lines added", undo: true) }
+        return n
     }
 
     /// The line and what's under it, as Markdown for another app.
@@ -311,12 +394,12 @@ final class Book {
 
     func lift(_ s: Scrap) {
         pickedScrap = nil
-        if act(Ask(do: "scraplift", date: today, scrap: s)) != nil { say("On today's page now.") }
+        if act(Ask(do: "scraplift", date: today, scrap: s)) != nil { say("On today's page now", undo: true) }
     }
 
     func drop(_ s: Scrap) {
         pickedScrap = nil
-        if act(Ask(do: "scrapwrite", text: "", scrap: s, x: s.x, y: s.y)) != nil { say("Deleted. Undo is at the top.") }
+        if act(Ask(do: "scrapwrite", text: "", scrap: s, x: s.x, y: s.y)) != nil { say("Deleted", undo: true) }
     }
 
     // MARK: Finding, and Siri
@@ -359,13 +442,18 @@ final class Book {
         }
         load()
         // What was finished on the Mac shouldn't come along, so the folder goes first, for a few seconds at the most.
-        Task { await join() }
-        for _ in 0..<30 {
-            try? await Task.sleep(for: .milliseconds(100))
-            if !joining { break }
-        }
+        await join(within: 30)
         if editing == nil, scribbling == nil {
             act(Ask(do: "roll", today: today))
+        }
+    }
+
+    /// Joins, and goes on without waiting for the end of it when that takes more than so many tenths of a second.
+    func join(within tenths: Int) async {
+        Task { await join() }
+        for _ in 0..<tenths {
+            try? await Task.sleep(for: .milliseconds(100))
+            if !joining { break }
         }
     }
 

@@ -668,6 +668,9 @@ func (j *Journal) Lines(date string) []Found {
 	return out
 }
 
+// Written are the lines on a day's page, with the tasks that have moved on.
+func (j *Journal) Written(date string) []Found { return j.written(date) }
+
 func (j *Journal) written(date string) []Found {
 	var out []Found
 	for i, l := range j.old(date) {

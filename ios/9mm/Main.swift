@@ -35,19 +35,28 @@ struct Main: View {
         .tint(Color.act)
         .safeAreaInset(edge: .bottom, spacing: 0) { foot }
         .sheet(isPresented: $book.adding) { Add(book: book) }
+        .sheet(item: $book.sending) { l in PickDay(date: l.ref.date) { book.move(l, to: $0) } }
     }
 
     /// While a line is being written this sits right on top of the keyboard, and the page ends above it.
     private var foot: some View {
         VStack(spacing: 10) {
             if let m = book.message {
-                Text(m)
-                    .font(.subheadline)
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .background(Color.ink, in: .capsule)
-                    .foregroundStyle(Color.paper)
-                    .transition(.opacity)
-                    .accessibilityAddTraits(.updatesFrequently)
+                HStack(spacing: 0) {
+                    Text(m).padding(.leading, 18).padding(.trailing, book.takesBack ? 0 : 18)
+                    if book.takesBack {
+                        Button { book.undo() } label: {
+                            Text("Undo").bold().padding(.horizontal, 18).frame(minHeight: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(Dim())
+                        .accessibilityIdentifier("take back")
+                    }
+                }
+                .font(.subheadline)
+                .frame(minHeight: 40)
+                .background(Color.ink, in: .capsule)
+                .foregroundStyle(Color.paper)
+                .transition(.opacity)
             }
             if book.scribbling != nil {
                 Bar { Button { book.stop() } label: { BarLabel("Done", "checkmark", strong: true) }.buttonStyle(Dim()) }
@@ -144,7 +153,7 @@ struct Head: View {
         .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
         .sheet(isPresented: $explaining) { Guide() }
         .sheet(isPresented: $finding) { Find(book: book, words: "") }
-        .sheet(isPresented: $choosing) { GoTo(book: book) }
+        .sheet(isPresented: $choosing) { PickDay(date: book.date) { book.show($0) } }
     }
 
     private func button(_ name: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
@@ -217,9 +226,9 @@ struct Picked: View {
             Button { book.nest(-1) } label: { BarLabel("Out", "arrow.left.to.line") }.disabled(!book.canUnnest)
             Button { book.nest(1) } label: { BarLabel("Under", "arrow.right.to.line") }.disabled(!book.canNest)
             Button { book.addUnder() } label: { BarLabel("Add", "arrow.turn.down.right") }.disabled(line.mark == .plain)
-            Menu { DayMenu(book: book, line: line) } label: { BarLabel("Day", "calendar") }
-            Button { book.drop(line) } label: { BarLabel("Delete", "trash") }
-            ShareLink(item: book.markdown(line)) { BarLabel("Send", "square.and.arrow.up", strong: true) }
+            Menu { DayMenu(book: book, line: line) } label: { BarLabel("Move", "calendar") }.menuOrder(.fixed).disabled(!line.goes)
+            ShareLink(item: book.markdown(line)) { BarLabel("Send", "square.and.arrow.up") }
+            Button { book.edit(line) } label: { BarLabel("Edit", "pencil", strong: true) }.disabled(line.mark == .plain)
         }
         .buttonStyle(Dim())
     }
@@ -237,6 +246,7 @@ struct DayMenu: View {
                 }
             }
         }
+        Button("Another day", systemImage: "calendar") { book.sending = line }
     }
 }
 

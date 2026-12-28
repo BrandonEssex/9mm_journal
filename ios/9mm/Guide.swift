@@ -64,9 +64,10 @@ struct Guide: View {
                     Button("Done") { dismiss() }.frame(minHeight: 44)
                 }
                 Marks()
-                part("Change a line", "Tap it once for the buttons, and again to change the words. Hold it to change its mark or move it.")
+                part("Change a line", "Tap it, then Edit. Swipe it to the left to delete it, and hold it for everything else.")
                 part("One line under another", "Pick a line and tap Under, or swipe it to the right. Out brings it back.")
-                part("Another day", "Pick a line and tap Day. What you don't finish comes along to the next day by itself.")
+                part("Another day", "Pick a line and tap Move. What you don't finish comes along to the next day by itself.")
+                part("A list from another app", "Copy it, tap Add on a line, and paste. Each row is a line of its own.")
                 part("Keep things together", "Put +kitchen, or any word with a plus, on a line. Find a line, under the dots at the top, gathers them from every day.")
                 part("Scrap", "A sheet for anything that isn't a list. Tap anywhere and write, and drag words to move them.")
                 part("Siri and the Action button", "Say \"Add to 9mm\". In Shortcuts it's Add a line, and the Action button can open Write a line.")
@@ -90,24 +91,28 @@ struct Guide: View {
     }
 }
 
-/// Turns to any day.
-struct GoTo: View {
-    let book: Book
+/// Any day, from a calendar.
+struct PickDay: View {
+    @State private var day: Date
+    private let from: String, pick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var date = Date.now
+
+    init(date: String, pick: @escaping (String) -> Void) {
+        (from, self.pick) = (date, pick)
+        _day = State(initialValue: Dates.date(date))
+    }
 
     var body: some View {
-        DatePicker("Day", selection: $date, displayedComponents: .date)
+        DatePicker("Day", selection: $day, displayedComponents: .date)
             .datePickerStyle(.graphical)
             .padding(.horizontal, 16).padding(.top, 20)
             .frame(maxHeight: .infinity, alignment: .top)
             .tint(Color.act)
-            .presentationDetents([.height(430)])
+            .presentationDetents([.height(430), .large])
             .presentationBackground(Color.paper)
-            .onAppear { date = Dates.date(book.date) }
-            .onChange(of: date) { _, d in
-                guard Dates.name(d) != book.date else { return }
-                book.show(Dates.name(d))
+            .onChange(of: day) { _, d in
+                guard Dates.name(d) != from else { return }
+                pick(Dates.name(d))
                 dismiss()
             }
     }

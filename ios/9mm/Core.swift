@@ -32,6 +32,13 @@ struct Line: Codable, Hashable, Sendable {
     var kids: Int
     var mark: Mark
     var text: String
+
+    /// It can go to another day. One that's done stays where it is.
+    var goes: Bool { mark != .done && mark != .plain }
+}
+
+extension Line: Identifiable {
+    var id: Ref { ref }
 }
 
 /// Words on the scrap sheet, and the cell they start at.
@@ -77,6 +84,9 @@ struct Answer: Decodable {
     var files: [String: String]?
     var scraps: [Scrap]?
     var projects: [String]?
+    var at = 0
+    var deep = 0
+    var count = 0
 }
 
 /// The journal itself, which is the same code as the terminal app. It's asked one thing at a time, from the main thread.
@@ -110,6 +120,15 @@ enum Dates {
         let n = name.split(separator: "-").compactMap { Int($0) }
         guard n.count == 3 else { return .now }
         return calendar.date(from: DateComponents(year: n[0], month: n[1], day: n[2], hour: 12)) ?? .now
+    }
+
+    /// A day the way someone would say it: today, Tuesday, or Tuesday, January 12 when it's further off.
+    static func say(_ name: String) -> String {
+        let today = Self.name(.now)
+        if name == today { return "today" }
+        if name == add(1, to: today) { return "tomorrow" }
+        let near = (add(2, to: today)...add(7, to: today)).contains(name)
+        return date(name).formatted(near ? .dateTime.weekday(.wide) : .dateTime.weekday(.wide).month(.wide).day())
     }
 
     static func add(_ days: Int, to name: String) -> String {

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @MainActor
@@ -50,7 +51,7 @@ final class UITests: XCTestCase {
         last.tap()
         picture("2 picked")
         last.tap()
-        let field = app.textFields["line"]
+        let field = app.textViews["line"]
         XCTAssert(field.waitForExistence(timeout: 5))
         checkInView(field, over: "Done")
         for w in ["one", "two", "three", "four", "five"] {
@@ -77,7 +78,7 @@ final class UITests: XCTestCase {
         XCTAssert(start.waitForExistence(timeout: 20))
         picture("A first page")
         start.tap()
-        let field = app.textFields["line"]
+        let field = app.textViews["line"]
         XCTAssert(field.waitForExistence(timeout: 5))
         checkInView(field, over: "Done")
         write("call mom\n", in: field)
@@ -87,7 +88,7 @@ final class UITests: XCTestCase {
         XCTAssert(app.buttons["Event"].exists, "a time makes it an event")
         picture("B first lines")
         app.buttons["Task"].firstMatch.tap()
-        XCTAssert(app.buttons["Not done"].waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Finished"].waitForExistence(timeout: 5))
         app.buttons["Write a line"].tap()
         XCTAssert(field.waitForExistence(timeout: 5))
         app.buttons["Under"].firstMatch.tap()
@@ -114,7 +115,7 @@ final class UITests: XCTestCase {
 
     func testAdding() {
         app.buttons["Add a line"].tap()
-        let field = app.textFields["new"]
+        let field = app.textViews["new"]
         XCTAssert(field.waitForExistence(timeout: 5))
         write("sweep the garage\n", in: field) // Return adds it, and the keyboard stays for the next one
         write("buy a washer", in: field)
@@ -147,7 +148,7 @@ final class UITests: XCTestCase {
         app.buttons["Today"].tap()
         books.tap()
         books.tap()
-        let field = app.textFields["line"]
+        let field = app.textViews["line"]
         XCTAssert(field.waitForExistence(timeout: 5))
         checkInView(field, over: "Done")
         picture("G large, writing")
@@ -209,5 +210,102 @@ final class UITests: XCTestCase {
         kid.swipeRight()
         kid.tap()
         picture("7 tree")
+    }
+
+    /// Every way out of a line keeps its words, and one line's words never go in another.
+    func testNothingIsLost() {
+        app.buttons["Add a line"].tap()
+        let new = app.textViews["new"]
+        XCTAssert(new.waitForExistence(timeout: 20))
+        write("water the plants", in: new)
+        app.buttons["Done"].firstMatch.tap() // without Add
+        XCTAssert(line("water the plants").waitForExistence(timeout: 5))
+        app.buttons["Add a line"].tap()
+        XCTAssert(new.waitForExistence(timeout: 5))
+        write("feed the cat", in: new)
+        app.staticTexts["Add a line"].firstMatch.swipeDown(velocity: .fast)
+        XCTAssert(line("feed the cat").waitForExistence(timeout: 5))
+
+        let books = app.buttons["return the library books"], dentist = app.buttons["2:00 dentist"]
+        books.tap()
+        app.buttons["Edit"].firstMatch.tap()
+        XCTAssert(app.textViews["line"].waitForExistence(timeout: 5))
+        app.buttons["measure the counter"].swipeLeft() // while it's being written
+        app.buttons["Out"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(books.waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["measure the counter"].exists)
+
+        app.swipeDown()
+        dentist.swipeLeft(velocity: .fast)
+        XCTAssert(dentist.exists, "a long swipe doesn't delete")
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssert(dentist.waitForNonExistence(timeout: 5))
+        picture("J deleted")
+        app.buttons["take back"].tap()
+        XCTAssert(dentist.waitForExistence(timeout: 5))
+    }
+
+    func testLongLine() {
+        app.buttons["return the library books"].tap()
+        picture("K picked")
+        app.buttons["Edit"].firstMatch.tap()
+        let field = app.textViews["line"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        let was = field.frame.height
+        write(" and ask about the one that went missing before the summer", in: field)
+        XCTAssertGreaterThan(field.frame.height, was + 15, "it grows")
+        XCTAssertLessThanOrEqual(field.frame.maxX, app.frame.maxX)
+        checkInView(field, over: "Done")
+        picture("L a long line")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Add a line"].tap()
+        let new = app.textViews["new"]
+        XCTAssert(new.waitForExistence(timeout: 5))
+        write("3pm pick up the paint and ask about a lighter grey for the hall", in: new)
+        app.scrollViews.buttons["Tomorrow"].firstMatch.tap()
+        picture("M a long line to add")
+        XCTAssertLessThanOrEqual(new.frame.maxY, app.keyboards.firstMatch.frame.minY)
+        app.buttons["Add"].firstMatch.tap()
+        XCTAssert(app.staticTexts["Added to tomorrow"].waitForExistence(timeout: 3))
+        picture("N added")
+    }
+
+    func testAnotherDay() {
+        app.buttons["2:00 dentist"].tap()
+        app.buttons["Move"].firstMatch.tap()
+        XCTAssert(app.buttons["Another day"].waitForExistence(timeout: 5))
+        picture("O move")
+        app.buttons["Another day"].tap()
+        let next = app.buttons["Next Month"]
+        XCTAssert(next.waitForExistence(timeout: 5))
+        next.tap()
+        sleep(1)
+        app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS '15'")).firstMatch.tap()
+        XCTAssert(app.buttons["2:00 dentist"].waitForNonExistence(timeout: 5))
+        XCTAssert(app.buttons["take back"].waitForExistence(timeout: 5))
+        picture("P moved")
+    }
+
+    func testPaste() {
+        UIPasteboard.general.string = "milk\neggs\n  brown ones\nbread"
+        let books = app.buttons["return the library books"]
+        XCTAssert(books.waitForExistence(timeout: 20))
+        books.tap()
+        app.buttons["Add"].firstMatch.tap()
+        let field = app.textViews["line"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        sleep(1)
+        field.press(forDuration: 1.3)
+        let paste = app.menuItems["Paste"].firstMatch
+        if !paste.waitForExistence(timeout: 5) { field.tap() }
+        XCTAssert(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        XCTAssert(line("bread").waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(line("milk").frame.minX, books.frame.minX)
+        XCTAssertGreaterThan(line("brown ones").frame.minX, line("eggs").frame.minX)
+        picture("Q pasted")
+        app.buttons["take back"].tap()
+        XCTAssert(line("bread").waitForNonExistence(timeout: 5))
     }
 }
