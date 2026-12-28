@@ -46,7 +46,7 @@ struct Main: View {
                     Text(m).padding(.leading, 18).padding(.trailing, book.takesBack ? 0 : 18)
                     if book.takesBack {
                         Button { book.undo() } label: {
-                            Text("Undo").bold().padding(.horizontal, 18).frame(minHeight: 44).contentShape(.rect)
+                            Text("Undo").bold().fixedSize().padding(.horizontal, 18).frame(minHeight: 44).contentShape(.rect)
                         }
                         .buttonStyle(Dim())
                         .accessibilityIdentifier("take back")
