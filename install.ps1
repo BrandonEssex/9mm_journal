@@ -23,6 +23,7 @@
     Expand-Archive (Join-Path $tmp $file) (Join-Path $tmp 'out')
     New-Item -ItemType Directory -Force $bin | Out-Null
     $exe = Join-Path $bin '9mm.exe'
+    $had = Test-Path $exe
     try { Copy-Item -Force (Join-Path $tmp 'out\9mm.exe') $exe }
     catch { throw "9mm: couldn't write $exe. If 9mm is open, close it and try again. ($_)" }
   }
@@ -40,5 +41,7 @@
   }
   $key.Close()
   if ($bin -notin ($env:Path -split ';')) { $env:Path += ";$bin" }
+  # The first time, open it, when there's a person at a terminal to see it.
+  if (-not $had -and -not $env:CI -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) { & $exe }
   'Type 9mm to open it.'
 }
