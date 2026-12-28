@@ -9,48 +9,13 @@ import (
 	"github.com/BrandonEssex/9mm_journal/journal"
 )
 
+// Version is shown with the keys.
+var Version string
+
+// Sight is the small crosshair at the end of the top row.
+var Sight = "⊕"
+
 const accent = yellow
-
-// sight is the mark in the corner: a crosshair with a small crystal where the lines meet.
-func sight() [3]string {
-	return [3]string{
-		"  " + paint(dim, "│") + "  ",
-		paint(dim, "──") + paint(cyan, "◆") + paint(dim, "──"),
-		"  " + paint(dim, "│") + "  ",
-	}
-}
-
-// corner puts the sight at the bottom right of the page, if nothing is written there.
-func corner(ls []string, w int) {
-	if w < 30 || len(ls) < 9 {
-		return
-	}
-	at := ls[len(ls)-3:]
-	for _, l := range at {
-		if seen(l) > w-9 {
-			return
-		}
-	}
-	for i, s := range sight() {
-		at[i] += strings.Repeat(" ", w-7-seen(at[i])) + s
-	}
-}
-
-// seen is how many cells a painted line fills.
-func seen(s string) int {
-	n, esc := 0, false
-	for _, r := range s {
-		switch {
-		case esc:
-			esc = r != 'm'
-		case r == 0x1b:
-			esc = true
-		default:
-			n += runewidth.RuneWidth(r)
-		}
-	}
-	return n
-}
 
 // View draws the screen, H lines of at most W cells.
 func (m *Model) View() string {
@@ -69,7 +34,6 @@ func (m *Model) View() string {
 	} else {
 		out = append(out, pad2(m.list(w, body), body)...)
 	}
-	corner(out[len(out)-max(body, 0):], w)
 	return pad(append(out, foot...), w, h)
 }
 
@@ -113,7 +77,14 @@ func (m *Model) head(w int) string {
 		}
 		return n - 3
 	}
-	cut := size(0, len(tabs)-1) > room
+	all := size(0, len(tabs)-1)
+	cut := all > room
+	if all+4 <= room && w >= 50 { // the first thing to go when it's narrow
+		if gw > 0 {
+			gauge, gw = gauge+"  ", gw+2
+		}
+		gauge, gw = gauge+paint(cyan, Sight), gw+1
+	}
 	if cut {
 		room -= 2 // for the … at the end
 	}
@@ -353,12 +324,12 @@ func (m *Model) foot(w int) []string {
 		return []string{m.prompt(w), " " + paint(yellow, fit(say, w-2)), " " + paint(dim, fit(keys, w-2))}
 	}
 	if m.tab == scrap {
-		keys := "esc today's page   ^t send words there   shift+arrows move them   ? all keys"
+		keys := "esc today   ^t send words there   shift+arrows move   shift+tab page   ? keys"
 		return []string{note, " " + paint(dim, fit(keys, w-2))}
 	}
-	keys := "- note   o event   tab under   ↑ pick   ^n next page   ? all keys   ^c quit"
-	if w < 77 {
-		keys = "? keys   - note   o event   tab under   ^n next   ↑ pick   ^c quit"
+	keys := "- note   o event   tab child   shift+tab page   ↑ pick   ? all keys   ^c quit"
+	if width(keys) > w-2 {
+		keys = "? keys   - note   o event   tab child   shift+tab page   ↑ pick"
 	}
 	switch {
 	case m.tab == find:
@@ -368,9 +339,9 @@ func (m *Model) foot(w int) []string {
 	case m.nest != nil:
 		keys = "enter save   tab in   shift+tab back out   esc cancel"
 	case m.sel >= 0:
-		keys = "space done  > tomorrow  ^g day  tab under  shift+↑ move  enter edit  ^d delete"
+		keys = "space done  > tomorrow  ^g day  tab child  shift+↑ move  enter edit  ^d delete"
 		if width(keys) > w-2 || strings.HasPrefix(m.tab, "+") { // lines keep the order of their days on a project's page
-			keys = "space done  tab under  > tomorrow  enter edit  ^d delete"
+			keys = "space done  tab child  > tomorrow  enter edit  ^d delete"
 		}
 	case m.date != m.day:
 		keys = "esc back to today   " + keys
@@ -520,12 +491,12 @@ func (m *Model) helpPage(w, h int) []string {
 	if m.tab == scrap {
 		part("On today's page (esc), type and press Enter", write...)
 		part("This is the scrap sheet, so type anywhere", "shift+arrows", "move the words you're on", "^t  ^d", "send them to today, or delete them")
-		part("Anywhere", "^n  ^p", "next page, page before", "^g  ^f", "turn to a day, find a line", "^z  ^y", "undo, redo", "^c", "quit")
+		part("Anywhere", "shift+tab", "next page, and ^p goes back", "^g  ^f", "turn to a day, find a line", "^z  ^y", "undo, redo", "^c", "quit")
 	} else {
-		part("Type and press Enter", append(write, "tab", "start one under a line, and shift+tab comes back out")...)
+		part("Type and press Enter", append(write, "tab", "a child of the line you're on; shift+tab out")...)
 		part("On a line, picked with ↑ ↓", "space", "done, or not done", "shift+arrows", "move it up, down, in or out",
 			">  ^g", "send it to tomorrow, or another day", "enter  ^d", "change it, or delete it")
-		part("Anywhere", "^n  ^p", "next page, page before", "← →", "the day, or week, before or after", "^g  ^f", "turn to a day, find a line",
+		part("Anywhere", "shift+tab", "next page, and ^p goes back", "← →", "the day, or week, before or after", "^g  ^f", "turn to a day, find a line",
 			"^z  ^y", "undo, redo", "^c", "quit")
 	}
 	if len(rows)+2 > h { // a small window: the keys say enough without the headings
@@ -537,7 +508,7 @@ func (m *Model) helpPage(w, h int) []string {
 			}
 		}
 	}
-	top := " " + paint(bold, "9mm") + "  a bullet journal on scrap paper" + paint(dim, "   any key closes this")
+	top := " " + paint(bold, strings.TrimSpace("9mm "+Version)) + "  a bullet journal on scrap paper" + paint(dim, "   any key closes this")
 	if len(rows)+2 > h {
 		return append([]string{top}, rows...)
 	}

@@ -38,7 +38,7 @@ def page():
 
 see("today", "scrap", "week", "Type something")
 p.write("fix the tap +kitchen\r")
-see("▬▸ fix the tap", "+kitchen", "◆")
+see("▬▸ fix the tap", "+kitchen", "⊕")
 p.write("- it drips\r")
 see("–  it drips")
 p.write("\x1b[A")
@@ -50,12 +50,25 @@ see("▯", not_=("▬▸",))
 assert page() == "x fix the tap +kitchen\n– it drips\n", page()
 p.write("\x1a")  # ctrl+z
 see("▬▸ fix the tap")
-p.write("\x1b[B\tbuy a washer\r")  # past the note, tab goes under it
+p.write("\x1b[B")  # past the note, tab goes under it
+time.sleep(0.3)
+p.write("\t")
+time.sleep(0.3)
+p.write("buy a washer\r")
 see("     ▬▸ buy a washer", "shift+tab")
 p.write("\x1b[Zcall Sam\r\x1b")  # shift+tab
 see("\n   ▬▸ call Sam")
 assert page() == "• fix the tap +kitchen\n– it drips\n  • buy a washer\n• call Sam\n", page()
-p.write("\x0e")  # ctrl+n
+time.sleep(0.3)
+p.write("\x1b[200~plan\r\ttile\r\t\tgreen\rmilk\r\x1b[201~")  # a paste, the way a terminal sends it
+see("\n   ▬▸ plan", "\n     ▬▸ tile", "\n       ▬▸ green", "\n   ▬▸ milk")
+p.write("\x1a")
+see("call Sam", not_=("plan", "milk", "tile"))
+p.write("eggs\r\tbrown\rbread\r")  # and without the marks around it
+see("\n   ▬▸ eggs", "\n     ▬▸ brown", "\n   ▬▸ bread")
+p.write("\x1a")
+see("call Sam", not_=("eggs", "bread", "brown"))
+p.write("\x1b[Z")  # shift+tab
 see("shift+arrows")
 p.write("tile")
 see("tile")

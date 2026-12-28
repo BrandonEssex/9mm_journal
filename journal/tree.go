@@ -123,6 +123,17 @@ func Outline(rows []string, read func(string) (Line, bool)) []Line {
 	return out
 }
 
+// Deep is how many of the lines in an outline its last one is under.
+func Deep(ls []Line) int {
+	n := 0
+	if len(ls) > 0 {
+		for i := parent(ls, len(ls)-1); i >= 0; i = parent(ls, i) {
+			n++
+		}
+	}
+	return n
+}
+
 // Under writes lines under another one, after what's there already. With up at 1 they go beside it instead, with 2
 // beside the one it's under, and so on. It answers with the last line written.
 func (j *Journal) Under(r Ref, up int, add ...Line) (u Undo, last Ref, err error) {

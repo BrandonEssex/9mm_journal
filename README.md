@@ -62,7 +62,8 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 
 Inside, plain words are a task, `o 2:00 dentist` is an event or a meeting, and `- it drips` is a note. `tab` starts a line
 under the last one, or under one you've picked with the arrows, `enter` starts the next one beside it, and `shift+tab`
-comes back out. `ctrl+n` turns the page, `ctrl+g` turns to a day, `ctrl+f` finds a line, and `?` shows the rest.
+comes back out. From the left edge, `shift+tab` turns the page. A list pasted on a picked line goes under it. `ctrl+g`
+turns to a day, `ctrl+f` finds a line, and `?` shows the rest.
 
 On the scrap sheet you can type anywhere, and nothing moves unless you move it. `esc` goes back to today. `ctrl+c` closes
 9mm. There's nothing to save.

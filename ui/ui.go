@@ -340,14 +340,19 @@ func (m *Model) in() {
 	}
 }
 
-// out goes back out a step, or takes the picked line out from under another.
+// out goes back out a step, or takes the picked line out from under another. From the left edge, it turns the page.
 func (m *Model) out() {
-	switch {
-	case m.nest != nil:
-		m.nest.up = min(m.nest.up+1, m.nest.deep+1)
-	case len(m.input) == 0:
-		m.shift(-1)
+	if n := m.nest; n != nil && n.up <= n.deep {
+		n.up++
+		return
 	}
+	if it := m.picked(); m.nest == nil && it != nil && len(m.input) == 0 && (m.tab == today || m.tab == week) {
+		if _, _, deep, err := m.J.Place(it.ref, 0); err == nil && deep > 0 {
+			m.shift(-1)
+			return
+		}
+	}
+	m.turn(1)
 }
 
 // find is where a line that was changed is on the screen now, or -1.
@@ -603,8 +608,8 @@ func (m *Model) pressFind(k Key) {
 			m.aside(m.half)
 			m.open(*it)
 		}
-	case "tab", "shift+tab":
-	case "esc", "ctrl+f":
+	case "tab":
+	case "esc", "shift+tab", "ctrl+f":
 		m.aside(m.half)
 		m.goTo(m.was.tab)
 		m.date = m.was.date
@@ -657,6 +662,12 @@ func (m *Model) pressList(k Key) {
 		return
 	}
 	it := m.picked()
+	if k.Paste && it != nil {
+		m.in() // what's pasted on a line goes under it
+		m.msg = ""
+		m.typing(k)
+		return
+	}
 	switch k.Name {
 	case "up":
 		m.step(-1)
@@ -802,11 +813,11 @@ func (m *Model) typing(k Key) {
 			m.put(strings.Join(lines, " "))
 			return
 		}
-		// A pasted block is a line each. The last one stays in the box if it has no line end.
+		// A pasted block is a line each. The last one stays in the box only if there are words after the cursor.
 		lines[0] = string(m.input[:m.cur]) + lines[0]
 		tail := string(m.input[m.cur:])
-		if s := lines[len(lines)-1]; strings.TrimSpace(tail) == "" && strings.TrimLeft(s, " \t") != s {
-			lines = append(lines, "") // it's an outline, so the last one needs its place on the page too
+		if strings.TrimSpace(tail) == "" {
+			lines = append(lines, "")
 		}
 		add := journal.Outline(lines[:len(lines)-1], journal.Copied)
 		for i := range add {
@@ -860,7 +871,8 @@ func (m *Model) write(add ...journal.Line) bool {
 	}
 	u, last, err := m.J.Under(m.nest.ref, m.nest.up, add...)
 	if m.did(u, err) {
-		m.nest, m.sel = &nest{ref: last, up: 1}, -1 // the next one goes beside it
+		// The next one goes beside this. After an outline, that's beside the lines furthest out.
+		m.nest, m.sel = &nest{ref: last, up: 1 + journal.Deep(add)}, -1
 	}
 	return err == nil
 }
@@ -985,8 +997,12 @@ func (m *Model) pressSheet(k Key) {
 	case "tab": // in to the next stop, and Enter comes back to it
 		m.cx = m.cx/4*4 + 4
 		m.left = m.cx
-	case "shift+tab":
-		m.cx = max(m.cx-1, 0) / 4 * 4
+	case "shift+tab": // back out on an empty row, and otherwise to the next page
+		if m.cx == 0 || m.sheet.End(m.cy) > 0 {
+			m.turn(1)
+			return
+		}
+		m.cx = (m.cx - 1) / 4 * 4
 		m.left = m.cx
 	case "enter":
 		m.cx, m.cy = m.left, m.cy+1 // and the next line is undone on its own

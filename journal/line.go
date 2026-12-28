@@ -139,8 +139,14 @@ func Typed(s string) (Line, bool) {
 	return NewLine(mark, s), true
 }
 
+// bulletRE is a bullet from a program that has its own, like the "o" and a tab that Word copies.
+var bulletRE = regexp.MustCompile(`^\s*(?:[•o§\x{f0b7}\x{f0a7}]\t|[◦▪▫‣⁃·●■]\s)\s*(\S.*)$`)
+
 // Copied reads a line from a list that came from somewhere else, where "x words" is a task that's done.
 func Copied(s string) (Line, bool) {
+	if m := bulletRE.FindStringSubmatch(s); m != nil {
+		s = "* " + m[1]
+	}
 	l, ok := Typed(s)
 	s = strings.TrimSpace(Clean(s))
 	if rest, x := strings.CutPrefix(s, "x "); ok && x && !xRay.MatchString(s) {

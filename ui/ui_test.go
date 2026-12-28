@@ -279,7 +279,7 @@ func TestGauge(t *testing.T) {
 		for m.W = 56; m.W < 120; m.W++ {
 			for range m.tabs() {
 				top := strings.Split(bare(m.View()), "\n")[0]
-				if m.tab == today && !strings.HasSuffix(top, "  "+strings.Repeat("▮", n)) || !strings.Contains(top, m.tab) {
+				if m.tab == today && !strings.HasSuffix(strings.TrimSuffix(top, "  ⊕"), "  "+strings.Repeat("▮", n)) || !strings.Contains(top, m.tab) {
 					t.Fatalf("%d tasks, %d wide: %q", n, m.W, top)
 				}
 				press(m, "<ctrl+n>")
@@ -291,8 +291,12 @@ func TestGauge(t *testing.T) {
 func TestPaste(t *testing.T) {
 	m, f, _ := start()
 	m.Press(Key{Text: "a\n- b\n\nc", Paste: true})
-	check(t, f, day, "• a\n– b\n")
-	if string(m.input) != "c" {
+	check(t, f, day, "• a\n– b\n• c\n")
+	press(m, "<ctrl+z>") // one paste, one undo
+	check(t, f, day, "")
+	press(m, "end<home>")
+	m.Press(Key{Text: "a\nb", Paste: true})
+	if string(m.input) != "bend" {
 		t.Errorf("%q", string(m.input))
 	}
 }
@@ -535,7 +539,7 @@ func TestNested(t *testing.T) {
 	if len(m.items) != 0 || !strings.Contains(m.msg, "Write a line first") {
 		t.Error(m.msg)
 	}
-	press(m, "plan the kitchen<enter><tab>measure<enter>o 2:00 plumber<enter><tab>- ask about the drain<enter><shift+tab>pick tile<enter><shift+tab><shift+tab>milk<enter>eggs<enter>")
+	press(m, "plan the kitchen<enter><tab>measure<enter>o 2:00 plumber<enter><tab>- ask about the drain<enter><shift+tab>pick tile<enter><shift+tab>milk<enter>eggs<enter>")
 	check(t, f, day, "• plan the kitchen\n  • measure\n  ○ 2:00 plumber\n    – ask about the drain\n  • pick tile\n• milk\n• eggs\n")
 	press(m, "<up><up><up><up><up><up><tab>x") // under the one that's picked, shown where it will be
 	v := strings.Split(bare(m.View()), "\n")
@@ -644,6 +648,37 @@ func TestPasteOutline(t *testing.T) {
 	check(t, f, day, "• shopping\n  • tape\n  ○ 2:00 store\n")
 }
 
+// What's pasted on a line goes under it, side by side, and an outline stays one.
+func TestPasteUnder(t *testing.T) {
+	const page = "• a\n  • old\n• b\n"
+	for text, want := range map[string]string{
+		"one\ntwo\nthree":                  "• a\n  • old\n  • one\n  • two\n  • three\n• b\n",
+		"    one\n    two\n":               "• a\n  • old\n  • one\n  • two\n• b\n",
+		"• one\r\n* two\r\n1. three\r\n":   "• a\n  • old\n  • one\n  • two\n  • 1. three\n• b\n",
+		"one\n\ttwo\n\t\tthree\nfour\n":    "• a\n  • old\n  • one\n    • two\n      • three\n  • four\n• b\n",
+		"•\tone\no\ttwo\n◦ three\n- [ ] x": "• a\n  • old\n  • one\n  • two\n  • three\n  • x\n• b\n",
+	} {
+		m, f, _ := start(day, page)
+		press(m, "<up><up><up>")
+		m.Press(Key{Text: text, Paste: true})
+		check(t, f, day, want)
+		press(m, "<ctrl+z>")
+		check(t, f, day, page)
+	}
+	m, f, _ := start(day, page)
+	press(m, "<up><up><up><tab>")
+	m.Press(Key{Text: "one\n  in\n    deep\n", Paste: true})
+	m.Press(Key{Text: "two\n", Paste: true}) // beside one, not beside deep
+	check(t, f, day, "• a\n  • old\n  • one\n    • in\n      • deep\n  • two\n• b\n")
+	big := strings.Repeat("line\n\tin\n", 5000)
+	m.Press(Key{Text: big, Paste: true})
+	if n := strings.Count(string(f.Files[day]), "\n"); n != 10007 {
+		t.Error(n)
+	}
+	press(m, "<ctrl+z>")
+	check(t, f, day, "• a\n  • old\n  • one\n    • in\n      • deep\n  • two\n• b\n")
+}
+
 // On a project's page, and on the week, tab needs to know which line.
 func TestNestedElsewhere(t *testing.T) {
 	m, f, _ := start("2027-01-04.txt", "x tap +kitchen\n", day, "• sink +kitchen\n• milk\n")
@@ -667,6 +702,43 @@ func TestScrapTab(t *testing.T) {
 	press(m, "<ctrl+n>kitchen<enter><tab>tile<enter>paint<enter><shift+tab>one<esc>")
 	check(t, f, "scrap.txt", "kitchen\n    tile\n    paint\none\n")
 	if m.tab != today {
+		t.Error(m.tab)
+	}
+}
+
+// Tab never turns a page, wherever it's pressed. Shift+tab does, when there's nothing to come out of.
+func TestTabStays(t *testing.T) {
+	pages := []string{"2027-01-04.txt", "x a +den\n  – b\n", day, "• c +den\n  • d\n", "scrap.txt", "one\n"}
+	for _, files := range [][]string{nil, pages} {
+		for _, first := range []string{"", "<up>", "<up><up>", "x", "<left>", "<esc>", "<ctrl+z>"} {
+			m, _, _ := start(files...)
+			n := len(m.tabs())
+			for i := range n {
+				open := m.tab
+				if open != m.tabs()[i] {
+					t.Fatalf("%q: on %s, not %s", first, open, m.tabs()[i])
+				}
+				if first != "<esc>" && first != "x" {
+					press(m, first)
+				}
+				press(m, "<tab><tab><tab>")
+				if m.tab != open {
+					t.Errorf("%q: tab went from %s to %s", first, open, m.tab)
+				}
+				for k := 0; m.tab == open && k < 9; k++ {
+					press(m, "<shift+tab>")
+				}
+			}
+			if m.tab != today {
+				t.Errorf("%q: once around ends on %s", first, m.tab)
+			}
+		}
+	}
+	m, f, _ := start(day, "• a\n  • b\n")
+	press(m, "<up><shift+tab>") // out first, and the page after that
+	check(t, f, day, "• a\n• b\n")
+	press(m, "<shift+tab>")
+	if m.tab != scrap {
 		t.Error(m.tab)
 	}
 }

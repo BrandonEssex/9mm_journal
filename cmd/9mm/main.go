@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -425,12 +426,22 @@ func built() string {
 }
 
 func open(j *journal.Journal) error {
-	_, err := tea.NewProgram(screen{ui.New(j, time.Now)}, tea.WithAltScreen()).Run()
+	if os.Getenv("TERM") == "linux" {
+		ui.Sight = "+" // the console's own font has no crosshair
+	}
+	ui.Version = strings.TrimPrefix(built(), "v")
+	_, err := tea.NewProgram(screen{ui.New(j, time.Now), new([]ui.Key)}, tea.WithAltScreen()).Run()
 	return err
 }
 
 // screen joins the journal to the terminal.
-type screen struct{ m *ui.Model }
+type screen struct {
+	m     *ui.Model
+	burst *[]ui.Key // keys that came together, on Windows
+}
+
+// calm says no key has come since there were this many.
+type calm int
 
 type tick struct{}
 
@@ -446,10 +457,23 @@ func (s screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.m.Tick()
 		return s, again()
 	case tea.KeyMsg:
-		s.m.Press(key(msg))
-		if s.m.Quit {
-			return s, tea.Quit
+		if runtime.GOOS == "windows" {
+			*s.burst = append(*s.burst, key(msg))
+			n := calm(len(*s.burst))
+			return s, tea.Tick(25*time.Millisecond, func(time.Time) tea.Msg { return n })
 		}
+		s.m.Press(key(msg))
+	case calm:
+		if int(msg) != len(*s.burst) {
+			return s, nil
+		}
+		for _, k := range pasted(*s.burst) {
+			s.m.Press(k)
+		}
+		*s.burst = nil
+	}
+	if s.m.Quit {
+		return s, tea.Quit
 	}
 	return s, nil
 }
