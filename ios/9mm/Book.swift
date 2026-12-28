@@ -287,7 +287,7 @@ final class Book {
 
     func scribble(x: Int, y: Int) {
         stop()
-        (scribbling, words) = (Scribble(x: x, y: y), "")
+        (scribbling, words) = (Scribble(x: x, y: y, scrap: nil), "")
     }
 
     func scribble(on s: Scrap) {
