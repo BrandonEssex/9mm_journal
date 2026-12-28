@@ -17,7 +17,8 @@ A task is a round, a done one is spent brass, and the magazine in the corner cou
 
 ## Install
 
-Mac or Linux:
+Mac or Linux: open a terminal (on a Mac it's called Terminal, in Applications under Utilities), paste this line and press
+Enter:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.sh | sh
@@ -34,7 +35,7 @@ The first way needs no sudo, checks the download, puts one file in `~/.local/bin
 file if it doesn't look there yet, and opens your first page. [Read it first](install.sh) if you like. To remove 9mm,
 delete that file. Your pages stay.
 
-Windows, in PowerShell:
+Windows: open PowerShell from the Start menu, paste this line and press Enter:
 
 ```
 irm https://raw.githubusercontent.com/BrandonEssex/9mm_journal/main/install.ps1 | iex
@@ -61,7 +62,7 @@ Or with Go 1.24 or newer: `go install github.com/BrandonEssex/9mm_journal/cmd/9m
 9mm --find tap               find a line
 ```
 
-Inside, plain words are a task, `2:00 dentist` is an event or a meeting, and `- it drips` is a note. `tab` starts a line
+The first page tells you what to do. Plain words are a task, `2:00 dentist` is an event or a meeting, and `- it drips` is a note. `tab` starts a line
 under the last one, or under one you've picked with the arrows, `enter` starts the next one beside it, and `shift+tab`
 comes back out. From the left edge, `shift+tab` turns the page. A list pasted on a picked line goes under it. `ctrl+g`
 turns to a day, `ctrl+f` finds a line, and `?` shows the rest.
