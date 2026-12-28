@@ -350,7 +350,8 @@ final class UITests: XCTestCase {
         write("paint", in: field)
         let done = app.buttons.matching(NSPredicate(format: "label == 'Done'"))
         done.element(boundBy: done.count - 1).tap() // the one over the keyboard; the other one closes Find
-        let paint = line("paint +kitchen")
+        // today's page is behind Find, with the same line on it
+        let paint = app.scrollViews.buttons.matching(NSPredicate(format: "label ==[c] 'paint +kitchen'")).firstMatch
         XCTAssert(paint.waitForExistence(timeout: 5))
         paint.tap()
         picture("S project")
