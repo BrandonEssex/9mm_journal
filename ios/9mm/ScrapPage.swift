@@ -47,14 +47,25 @@ struct ScrapPage: View {
                 }
                 .onChange(of: book.words) { // another row may have gone below the bar
                     guard book.scribbling != nil else { return }
-                    Task { scroll.scrollTo("field") }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(50)) // the sheet has grown by then
+                        scroll.scrollTo("field")
+                    }
                 }
             }
         }
     }
 
-    private var width: CGFloat { (book.scraps.map { CGFloat($0.x + $0.wide) }.max() ?? 0) * cell.width + 80 }
-    private var height: CGFloat { (book.scraps.map { CGFloat($0.y + $0.high) }.max() ?? 0) * cell.height + 160 }
+    /// The sheet reaches past the last words, the ones being written too, or there'd be nowhere to scroll to.
+    private var width: CGFloat {
+        let far = book.scraps.map { $0.x + $0.wide }.max() ?? 0, new = book.scribbling.map { place($0.x, 0).x + 292 } ?? 0
+        return max(CGFloat(far) * cell.width + 80, new + 14)
+    }
+    private var height: CGFloat {
+        let rows = book.words.split(separator: "\n", omittingEmptySubsequences: false).count
+        let far = max(book.scraps.map { $0.y + $0.high }.max() ?? 0, book.scribbling.map { $0.y + rows } ?? 0)
+        return CGFloat(far) * cell.height + 160
+    }
 
     private func piece(_ s: Scrap) -> some View {
         let on = book.pickedScrap == s, by = drag?.scrap == s ? drag!.by : .zero
