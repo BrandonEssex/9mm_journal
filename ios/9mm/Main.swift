@@ -49,7 +49,7 @@ struct Main: View {
             } else if book.editing != nil {
                 Bar { Typing(book: book, whole: book.tab == .today) }
             } else {
-                if let l = book.pickedLine, book.tab != .scrap { Bar { Picked(book: book, line: l, whole: book.tab == .today) } }
+                if let l = book.pickedLine, book.tab != .scrap, book.search == nil { Bar { Picked(book: book, line: l, whole: book.tab == .today) } }
                 if let s = book.pickedScrap, book.tab == .scrap { Bar { PickedScrap(book: book, scrap: s) } }
                 nav
             }

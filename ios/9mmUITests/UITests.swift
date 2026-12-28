@@ -4,6 +4,7 @@ import XCTest
 @MainActor
 final class UITests: XCTestCase {
     private var app: XCUIApplication!
+    private static var warm = false
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -28,6 +29,11 @@ final class UITests: XCTestCase {
     private func write(_ words: String, in field: XCUIElement) {
         let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
         let got = XCTWaiter.wait(for: [on], timeout: 15)
+        if !Self.warm { // the first keyboard after the simulator starts takes a while, and drops what's typed until then
+            XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 30))
+            sleep(5)
+            Self.warm = true
+        }
         if got != .completed { picture("Z no keyboard for \(words.prefix(12))") }
         XCTAssertEqual(got, .completed, "the keyboard isn't on the line for \(words)")
         field.typeText(words)
