@@ -1,7 +1,7 @@
 name: test
 on:
   push:
-    branches: [main, next, 'cycle-*']
+    branches: [main, next, 'cycle-*', iphone]
   pull_request:
 permissions:
   contents: read
