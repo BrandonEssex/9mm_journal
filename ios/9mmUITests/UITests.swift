@@ -23,6 +23,13 @@ final class UITests: XCTestCase {
         add(a)
     }
 
+    /// Waits until what's typed would go in this field, and types it.
+    private func write(_ words: String, in field: XCUIElement) {
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 6), .completed, "the keyboard isn't on the line for \(words)")
+        field.typeText(words)
+    }
+
     /// The line being written, and the bar under it, are above the keyboard.
     private func checkInView(_ field: XCUIElement, over bar: String) {
         let keys = app.keyboards.firstMatch
@@ -46,8 +53,7 @@ final class UITests: XCTestCase {
         checkInView(field, over: "Done")
         for w in ["one", "two", "three", "four", "five"] {
             app.buttons["Next"].firstMatch.tap()
-            XCTAssert(field.waitForExistence(timeout: 5))
-            field.typeText(w)
+            write(w, in: field)
         }
         checkInView(field, over: "Done")
         app.buttons["Under"].firstMatch.tap()
@@ -72,9 +78,8 @@ final class UITests: XCTestCase {
         let field = app.textFields["line"]
         XCTAssert(field.waitForExistence(timeout: 5))
         checkInView(field, over: "Done")
-        field.typeText("call mom\n")
-        XCTAssert(field.waitForExistence(timeout: 5))
-        field.typeText("3pm dentist")
+        write("call mom\n", in: field)
+        write("3pm dentist", in: field)
         app.buttons["Done"].firstMatch.tap()
         XCTAssert(line("3pm dentist").waitForExistence(timeout: 5))
         XCTAssert(app.buttons["Event"].exists, "a time makes it an event")
@@ -84,8 +89,7 @@ final class UITests: XCTestCase {
         app.buttons["Write a line"].tap()
         XCTAssert(field.waitForExistence(timeout: 5))
         app.buttons["Under"].firstMatch.tap()
-        XCTAssert(field.waitForExistence(timeout: 5))
-        field.typeText("bring the forms")
+        write("bring the forms", in: field)
         app.buttons["Done"].firstMatch.tap()
         XCTAssertGreaterThan(line("bring the forms").frame.minX, line("3pm dentist").frame.minX)
         app.buttons["More"].tap()
@@ -110,7 +114,7 @@ final class UITests: XCTestCase {
         app.buttons["Add a line"].tap()
         let field = app.textFields["new"]
         XCTAssert(field.waitForExistence(timeout: 5))
-        field.typeText("buy a washer")
+        write("buy a washer", in: field)
         XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY)
         picture("4 add")
         app.scrollViews.buttons["return the library books"].firstMatch.tap()

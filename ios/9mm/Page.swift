@@ -131,7 +131,13 @@ struct Row: View {
                     .frame(minHeight: 53)
                     .accessibilityLabel("The line")
                     .accessibilityIdentifier("line")
-                    .onAppear { typing = true }
+                    .task {
+                        // Return on the line before lets go of the keyboard a moment later, so ask for it again
+                        for _ in 0..<4 {
+                            typing = true
+                            try? await Task.sleep(for: .milliseconds(80))
+                        }
+                    }
             } else {
                 Button { book.pick(line) } label: {
                     Text(colored(line.text))
