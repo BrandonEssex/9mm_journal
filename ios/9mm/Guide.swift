@@ -8,10 +8,6 @@ struct Welcome: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("This is today's page. Write down what you have to do, one thing to a line.")
                 .fixedSize(horizontal: false, vertical: true)
-            Marks()
-            Text("What you don't finish is on tomorrow's page too.")
-                .foregroundStyle(Color.soft)
-                .fixedSize(horizontal: false, vertical: true)
             Button { book.writeHere() } label: {
                 Text("Write your first line")
                     .bold()
@@ -21,6 +17,10 @@ struct Welcome: View {
                     .foregroundStyle(Color.onAct)
             }
             .buttonStyle(Dim())
+            Marks()
+            Text("What you don't finish is on tomorrow's page too.")
+                .foregroundStyle(Color.soft)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)

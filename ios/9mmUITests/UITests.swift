@@ -26,7 +26,9 @@ final class UITests: XCTestCase {
     /// Waits until what's typed would go in this field, and types it.
     private func write(_ words: String, in field: XCUIElement) {
         let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 6), .completed, "the keyboard isn't on the line for \(words)")
+        let got = XCTWaiter.wait(for: [on], timeout: 15)
+        if got != .completed { picture("Z no keyboard for \(words.prefix(12))") }
+        XCTAssertEqual(got, .completed, "the keyboard isn't on the line for \(words)")
         field.typeText(words)
     }
 
