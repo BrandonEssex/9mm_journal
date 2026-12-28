@@ -42,3 +42,21 @@ jobs:
             sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out /tmp/p.jpg > /dev/null
             echo "PICTURE $name|$(base64 -i /tmp/p.jpg | tr -d '\n')"
           done
+
+  # The same app for a real phone, not signed. Signing happens on the Mac that sends it to TestFlight.
+  phone:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: |
+          ios/build.sh core
+          cd ios
+          xcodebuild -project 9mm.xcodeproj -scheme 9mm -destination 'generic/platform=iOS' -archivePath build/9mm.xcarchive \
+            CODE_SIGNING_ALLOWED=NO -quiet archive
+          app=build/9mm.xcarchive/Products/Applications/9mm.app
+          plutil -p "$app/Info.plist"
+          ls -la "$app" "$app/Metadata.appintents"
+          lipo -info "$app/9mm"
