@@ -1106,8 +1106,12 @@ func (m *Model) weekName(date string) string {
 	return s
 }
 
-// Tab is the page that's open: today, scrap, week, find or a +project. While a day is being typed, it's "day".
+// Tab is the page that's open: today, scrap, week, find or a +project. While a day is being typed, it's "day",
+// and while a line is going under another, it's "under".
 func (m *Model) Tab() string {
+	if m.nest != nil {
+		return "under"
+	}
 	if m.going {
 		return "day"
 	}
