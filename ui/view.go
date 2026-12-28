@@ -203,9 +203,15 @@ func (m *Model) list(w, h int) []string {
 			ex := func(typed, is string) string {
 				return "    " + typed + strings.Repeat(" ", 18-width(typed)) + paint(dim, is)
 			}
-			out = append(out, "", "  This is today's page. Type a line and press Enter.", "", ex("fix the tap", "something to do"),
+			say := "  This is today's page. Type a line and press Enter."
+			if width(say) > w {
+				say = "  Type a line and press Enter."
+			}
+			out = append(out, "", say, "", ex("fix the tap", "something to do"),
 				ex("2:00 dentist", "something at a time"), ex("- it drips", "a note"), "",
 				paint(dim, "  What you don't finish is on tomorrow's page too."), paint(dim, "  It's all saved as you go."))
+		} else if m.tab == today && m.date == m.day {
+			out = append(out, paint(dim, "   Type a line and press Enter."))
 		} else {
 			out = append(out, paint(dim, "   Nothing here."))
 		}
