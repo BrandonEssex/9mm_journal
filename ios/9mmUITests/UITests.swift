@@ -430,6 +430,40 @@ final class UITests: XCTestCase {
         XCTAssert(app.staticTexts["every Monday and Thursday"].waitForNonExistence(timeout: 5))
     }
 
+    /// Every icon goes on the Home Screen, and the first one comes back at the end.
+    func testIcons() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func wear(_ name: String) {
+            let b = app.buttons[name]
+            XCTAssert(b.waitForExistence(timeout: 5), name)
+            b.tap()
+            let ok = home.alerts.buttons.firstMatch // iOS says that the icon changed
+            XCTAssert(ok.waitForExistence(timeout: 15), "iOS didn't change it to \(name)")
+            ok.tap()
+            XCTAssert(app.staticTexts["That didn't work. Try it again."].waitForNonExistence(timeout: 1))
+            let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: b)
+            XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "\(name) isn't the one that's marked")
+        }
+        app.buttons["More"].tap()
+        app.buttons["App icon"].tap()
+        XCTAssert(app.buttons["Loaded"].waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["Loaded"].isSelected)
+        sleep(1)
+        picture("Za icons")
+        for name in ["Headstamp", "Primer", "Struck", "List of rounds", "Nine holes", "Nine", "List", "Millimeters", "Page", "Nine dots", "Pen"] {
+            wear(name)
+        }
+        picture("Zb the pen is on")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        picture("Zc on the Home Screen")
+        app.activate()
+        wear("Loaded")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        picture("Zd Loaded again")
+    }
+
     /// The Lock Screen's widget can't be put there by a test, so this looks at how it's drawn, and at where a tap goes.
     func testLockScreen() {
         open("-glance")

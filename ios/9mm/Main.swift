@@ -106,6 +106,7 @@ struct Head: View {
     @State private var explaining = false
     @State private var choosing = false
     @State private var repeating = false
+    @State private var wearing = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -124,6 +125,7 @@ struct Head: View {
                 Button("Find a line", systemImage: "magnifyingglass") { book.search = .init(words: "") }
                 Button("Go to a day", systemImage: "calendar") { choosing = true }
                 Button("What repeats", systemImage: "repeat") { repeating = true }
+                Button("App icon", systemImage: "app") { wearing = true }
                 if book.isShared == false {
                     Section { Text("Only on this iPhone. Turn on iCloud Drive in Settings to keep a copy there.") }
                 }
@@ -136,6 +138,7 @@ struct Head: View {
         .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
         .sheet(isPresented: $explaining) { Guide() }
         .sheet(isPresented: $repeating) { Repeats(book: book) }
+        .sheet(isPresented: $wearing) { PickIcon() }
         .sheet(isPresented: $choosing) { PickDay(date: book.date) { book.show($0) } }
     }
 
