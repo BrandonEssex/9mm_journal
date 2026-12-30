@@ -90,7 +90,8 @@ final class UITests: XCTestCase {
         write("call mom\n", in: field)
         write("3pm dentist", in: field)
         app.buttons["Done"].firstMatch.tap()
-        XCTAssert(line("3pm dentist").waitForExistence(timeout: 5))
+        if !line("3pm dentist").waitForExistence(timeout: 5) { picture("Zz first lines") }
+        XCTAssert(line("3pm dentist").exists)
         XCTAssert(app.buttons["Event"].exists, "a time makes it an event")
         picture("B first lines")
         app.buttons["Task"].firstMatch.tap()

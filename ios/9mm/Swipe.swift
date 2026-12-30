@@ -128,6 +128,11 @@ struct Hand: UIViewRepresentable {
             return true
         }
 
+        /// Two fingers move the page a little before they're a pinch.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            g === pinch && other !== pan
+        }
+
         @objc private func panned() {
             let x = pan.translation(in: scroll).x, speed = pan.velocity(in: scroll).x
             switch (pan.state, doing) {
