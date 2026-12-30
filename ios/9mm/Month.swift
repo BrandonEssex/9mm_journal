@@ -42,6 +42,7 @@ struct Month: View {
     let book: Book, turner: Turner, date: String
     @State private var turning = false
     @State private var opening = false
+    @GestureState private var two = false // goes back by itself, also when something else ends the pinch
 
     var body: some View {
         let shape = MonthShape(date, turner.room)
@@ -65,6 +66,7 @@ struct Month: View {
             )
             .simultaneousGesture(
                 MagnifyGesture()
+                    .updating($two) { _, on, _ in on = true }
                     .onChanged { g in
                         turner.two = true
                         turning = false
@@ -72,11 +74,18 @@ struct Month: View {
                         if opening { turner.pulled(1 - (g.magnification - 1) / 1.4) }
                     }
                     .onEnded { g in
-                        turner.two = false
                         if opening { turner.release(g.velocity > 0.8 ? false : g.velocity < -0.8 ? true : nil) }
                         opening = false
                     }
             )
+            .onChange(of: two) { _, on in
+                turner.two = on
+                if !on, opening { // it was cut off
+                    turner.release(true)
+                    opening = false
+                }
+            }
+            .onDisappear { turner.two = false }
     }
 }
 
