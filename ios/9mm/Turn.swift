@@ -52,6 +52,14 @@ final class Turner {
 
     init(_ book: Book) { self.book = book }
 
+    /// Two fingers are on the screen, so neither of them is turning a page.
+    @ObservationIgnored var two = false {
+        didSet {
+            guard two, flip != nil else { return }
+            if quiet == 0 { hurry() } else { (landing, flip, quiet) = (nil, nil, 0) }
+        }
+    }
+
     var idle: Bool { flip == nil && pull == nil }
 
     // MARK: Pictures
@@ -129,6 +137,7 @@ final class Turner {
     /// A finger has the page, this far to the right or left of where it took it.
     func drag(_ x: CGFloat, from: CGFloat? = nil) {
         if let from {
+            guard !two, pull == nil else { return }
             hurry()
             quiet = x < 0 ? 1 : -1
             if !room.calm { _ = lift(quiet, from: from) }

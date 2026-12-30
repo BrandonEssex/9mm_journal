@@ -113,7 +113,7 @@ struct Hand: UIViewRepresentable {
 
         override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard let scroll else { return false }
-            if g === pinch { return book.tab == .today && book.editing == nil && turner.idle }
+            if g === pinch { return book.tab == .today && book.editing == nil && book.month == nil && turner.pull == nil }
             let v = pan.velocity(in: scroll), by = pan.translation(in: scroll), now = pan.location(in: self)
             guard abs(v.x) > abs(v.y) * 1.2, turner.pull == nil else { return false }
             let from = CGPoint(x: now.x - by.x, y: now.y - by.y), edge = from.x < 20 || from.x > bounds.width - 20
@@ -154,18 +154,20 @@ struct Hand: UIViewRepresentable {
         }
 
         @objc private func pinched() {
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-felt") { book.say("\(pinch.state.rawValue) \(pinch.numberOfTouches) \(pinch.scale) \(turner.idle)", for: .seconds(20)) }
-            #endif
             switch pinch.state {
             case .began, .changed:
+                if pinch.state == .began { turner.two = true }
                 if turner.pull == nil, pinch.scale < 0.98 {
                     if let s = scroll { (s.panGestureRecognizer.isEnabled, s.panGestureRecognizer.isEnabled) = (false, true) } // it was moving with the fingers
                     turner.pull(back: true)
                 }
                 turner.pulled((0.98 - pinch.scale) / 0.55)
-            case .ended: turner.release(pinch.velocity < -0.8 ? true : pinch.velocity > 0.8 ? false : nil)
-            case .cancelled, .failed: turner.release(false)
+            case .ended:
+                turner.two = false
+                turner.release(pinch.velocity < -0.8 ? true : pinch.velocity > 0.8 ? false : nil)
+            case .cancelled, .failed:
+                turner.two = false
+                turner.release(false)
             default: break
             }
         }

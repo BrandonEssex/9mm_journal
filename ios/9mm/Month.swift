@@ -52,7 +52,7 @@ struct Month: View {
                 DragGesture(minimumDistance: 14)
                     .onChanged { g in
                         guard !opening else { return }
-                        if !turning, turner.idle, abs(g.translation.width) > abs(g.translation.height) {
+                        if !turning, !turner.two, turner.pull == nil, abs(g.translation.width) > abs(g.translation.height) {
                             turning = true
                             turner.drag(g.translation.width, from: g.startLocation.y / max(turner.room.size.height, 1))
                         }
@@ -66,10 +66,13 @@ struct Month: View {
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { g in
-                        if !opening, !turning, g.magnification > 1.02, let d = shape.day(at: g.startLocation) { opening = turner.pull(back: false, to: d) }
+                        turner.two = true
+                        turning = false
+                        if !opening, g.magnification > 1.02, let d = shape.day(at: g.startLocation) { opening = turner.pull(back: false, to: d) }
                         if opening { turner.pulled(1 - (g.magnification - 1) / 1.4) }
                     }
                     .onEnded { g in
+                        turner.two = false
                         if opening { turner.release(g.velocity > 0.8 ? false : g.velocity < -0.8 ? true : nil) }
                         opening = false
                     }

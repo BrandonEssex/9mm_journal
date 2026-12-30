@@ -498,18 +498,7 @@ final class UITests: XCTestCase {
         let books = app.buttons["return the library books"]
         XCTAssert(books.waitForExistence(timeout: 20))
         let name = Date.now.formatted(.dateTime.month(.wide)), day = Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())
-        open("-demo", "-felt")
-        XCTAssert(books.waitForExistence(timeout: 20))
-        app.pinch(withScale: 0.35, velocity: -1.5)
-        if !app.staticTexts[name].waitForExistence(timeout: 5) {
-            picture("Mx app")
-            app.scrollViews.firstMatch.pinch(withScale: 0.35, velocity: -1.5)
-            sleep(2)
-            picture("My page")
-            app.buttons["2:00 dentist"].pinch(withScale: 0.35, velocity: -1)
-            sleep(2)
-            picture("Mz line")
-        }
+        app.pinch(withScale: 0.35, velocity: -1.5) // one finger is on the date, and it doesn't turn the page
         XCTAssert(app.staticTexts[name].waitForExistence(timeout: 8), "the month")
         sleep(1)
         picture("Ma month")
@@ -519,6 +508,10 @@ final class UITests: XCTestCase {
         XCTAssert(app.staticTexts[name].waitForExistence(timeout: 5))
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", day)).firstMatch.tap()
         XCTAssert(books.waitForExistence(timeout: 5))
+        app.scrollViews.firstMatch.pinch(withScale: 0.4, velocity: -1.5)
+        XCTAssert(app.staticTexts[name].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", day)).firstMatch.pinch(withScale: 3, velocity: 2)
+        XCTAssert(books.waitForExistence(timeout: 5), "and into a day with two fingers")
         app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Today,'")).firstMatch.tap()
         XCTAssert(app.staticTexts[name].waitForExistence(timeout: 5), "a tap on the date")
         app.buttons["Today"].tap()
