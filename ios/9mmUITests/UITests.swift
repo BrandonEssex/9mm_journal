@@ -213,8 +213,11 @@ final class UITests: XCTestCase {
         XCTAssert(kid.waitForNonExistence(timeout: 5))
         app.buttons["Show 4 under it"].firstMatch.tap()
         XCTAssert(kid.waitForExistence(timeout: 5))
-        kid.swipeRight()
         kid.tap()
+        app.buttons["Out"].firstMatch.tap()
+        XCTAssertEqual(kid.frame.minX, app.buttons["plan the kitchen +kitchen"].frame.minX, accuracy: 2, "it's out")
+        app.buttons["Under"].firstMatch.tap()
+        XCTAssertGreaterThan(kid.frame.minX, app.buttons["plan the kitchen +kitchen"].frame.minX)
         picture("7 tree")
     }
 
@@ -238,15 +241,13 @@ final class UITests: XCTestCase {
         books.tap()
         app.buttons["Edit"].firstMatch.tap()
         XCTAssert(app.textViews["line"].waitForExistence(timeout: 5))
-        app.buttons["measure the counter"].swipeLeft() // while it's being written
-        app.buttons["Out"].firstMatch.tap()
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["measure the counter"].swipeRight() // while the other one is being written
+        XCTAssert(app.buttons["Finished"].firstMatch.waitForExistence(timeout: 5))
+        if app.buttons["Done"].firstMatch.exists { app.buttons["Done"].firstMatch.tap() }
         XCTAssert(books.waitForExistence(timeout: 5))
         XCTAssert(app.buttons["measure the counter"].exists)
 
-        app.swipeDown()
-        dentist.swipeLeft(velocity: .fast)
-        XCTAssert(dentist.exists, "a long swipe doesn't delete")
+        dentist.press(forDuration: 1.2)
         app.buttons["Delete"].firstMatch.tap()
         XCTAssert(dentist.waitForNonExistence(timeout: 5))
         picture("J deleted")
@@ -369,7 +370,8 @@ final class UITests: XCTestCase {
     }
 
     func testFindsEverywhere() {
-        app.buttons["return the library books"].swipeLeft()
+        XCTAssert(app.buttons["return the library books"].waitForExistence(timeout: 20))
+        app.buttons["return the library books"].press(forDuration: 1.2)
         app.buttons["Delete"].firstMatch.tap()
         app.buttons["More"].tap()
         app.buttons["Find a line"].tap()
@@ -389,19 +391,184 @@ final class UITests: XCTestCase {
         XCTAssert(app.buttons["To today"].waitForExistence(timeout: 5), "it's picked on the scrap sheet")
     }
 
-    func testKeepOrLetGo() {
-        open("-demo", "-old")
-        let days = app.buttons["3 days. Keep it, or let it go"]
-        XCTAssert(days.waitForExistence(timeout: 20))
-        days.tap()
-        picture("U three days")
-        app.buttons["Keep"].tap()
-        XCTAssert(days.waitForNonExistence(timeout: 5))
-        XCTAssert(app.buttons["clean the garage"].exists)
+    /// Right finishes, left sends it to tomorrow, and one press takes either back.
+    func testSwipes() {
+        let books = app.buttons["return the library books"], dentist = app.buttons["2:00 dentist"], keys = app.buttons["Sam: the spare keys"]
+        XCTAssert(books.waitForExistence(timeout: 20))
+        let finished = app.buttons.matching(identifier: "Finished"), was = finished.count
+        books.swipeRight()
+        XCTAssert(wait { finished.count == was + 1 }, "it's finished")
+        picture("Sa finished")
+        books.swipeRight()
+        XCTAssert(wait { finished.count == was }, "and open again")
+        // not far enough, and nothing happens
+        let from = books.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 55, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        sleep(1)
+        XCTAssertEqual(finished.count, was)
+        XCTAssertFalse(app.buttons["Edit"].exists, "a swipe isn't a tap")
+        dentist.swipeRight() // there's nothing to finish about an event
+        sleep(1)
+        XCTAssertEqual(finished.count, was)
+        keys.swipeRight()
+        XCTAssert(wait { finished.count == was + 1 }, "what was waiting is done")
         app.buttons["Undo"].firstMatch.tap()
-        days.tap()
-        app.buttons["Let go"].tap()
-        XCTAssert(app.buttons["clean the garage"].waitForNonExistence(timeout: 5))
+        XCTAssert(wait { finished.count == was })
+
+        books.swipeLeft()
+        XCTAssert(books.waitForNonExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Moved to tomorrow"].exists)
+        picture("Sb moved to tomorrow")
+        app.buttons["take back"].tap()
+        XCTAssert(books.waitForExistence(timeout: 5))
+        books.swipeLeft()
+        XCTAssert(books.waitForNonExistence(timeout: 5))
+        app.buttons["plan the kitchen +kitchen"].swipeLeft() // with what's under it
+        XCTAssert(app.buttons["measure the counter"].waitForNonExistence(timeout: 5))
+        app.buttons["The day after"].tap()
+        XCTAssert(books.waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["measure the counter"].exists)
+        // up and down still scrolls, and moves nothing
+        app.swipeUp()
+        app.swipeDown()
+        XCTAssert(books.exists)
+        app.buttons["Week"].tap()
+        XCTAssert(books.waitForExistence(timeout: 5))
+        books.swipeRight()
+        XCTAssert(wait { app.buttons.matching(identifier: "Finished").count > 0 }, "in the week too")
+    }
+
+    private func wait(_ so: () -> Bool) -> Bool {
+        for _ in 0..<50 {
+            if so() { return true }
+            usleep(100_000)
+        }
+        return false
+    }
+
+    /// By the arrows, by the empty paper, by the date and by the edge, and back again when it's let go too early.
+    func testTurning() {
+        let blank = app.buttons["Write a line"], today = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Today,'")).firstMatch
+        let tomorrow = app.staticTexts["Tomorrow"], yesterday = app.staticTexts["Yesterday"]
+        XCTAssert(today.waitForExistence(timeout: 20))
+        app.buttons["The day after"].tap()
+        XCTAssert(tomorrow.waitForExistence(timeout: 5))
+        picture("Ta tomorrow")
+        blank.swipeRight()
+        XCTAssert(today.waitForExistence(timeout: 5))
+        blank.swipeRight()
+        XCTAssert(yesterday.waitForExistence(timeout: 5))
+        blank.swipeLeft()
+        XCTAssert(today.waitForExistence(timeout: 5))
+        let from = blank.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -60, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(1)
+        XCTAssert(today.exists, "it falls back")
+        XCTAssertFalse(app.textViews["line"].exists, "turning isn't a tap")
+        today.swipeLeft()
+        XCTAssert(tomorrow.waitForExistence(timeout: 5))
+        tomorrow.swipeRight()
+        XCTAssert(today.waitForExistence(timeout: 5))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.3)) // on a line, but at the edge
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3)))
+        XCTAssert(tomorrow.waitForExistence(timeout: 5))
+        for _ in 0..<3 { app.buttons["The day before"].tap() } // faster than the paper
+        XCTAssert(wait { !tomorrow.exists && !today.exists && !yesterday.exists }, "two days ago")
+        app.buttons["Today"].tap()
+        XCTAssert(today.waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["return the library books"].exists)
+        app.buttons["Week"].tap()
+        app.buttons["The week after"].tap()
+        XCTAssert(app.staticTexts["Next week"].waitForExistence(timeout: 5))
+        open("-demo", "-motion")
+        sleep(3)
+        picture("Tb moving")
+        open("-demo", "-motion", "-dark")
+        sleep(3)
+        picture("Tc moving, dark")
+    }
+
+    func testMonth() {
+        let books = app.buttons["return the library books"]
+        XCTAssert(books.waitForExistence(timeout: 20))
+        let name = Date.now.formatted(.dateTime.month(.wide)), day = Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        app.pinch(withScale: 0.35, velocity: -1.5)
+        XCTAssert(app.staticTexts[name].waitForExistence(timeout: 8), "the month")
+        sleep(1)
+        picture("Ma month")
+        app.buttons["The month after"].tap()
+        XCTAssert(app.staticTexts[name].waitForNonExistence(timeout: 5))
+        app.buttons["The month before"].tap()
+        XCTAssert(app.staticTexts[name].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", day)).firstMatch.tap()
+        XCTAssert(books.waitForExistence(timeout: 5))
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Today,'")).firstMatch.tap()
+        XCTAssert(app.staticTexts[name].waitForExistence(timeout: 5), "a tap on the date")
+        app.buttons["Today"].tap()
+        XCTAssert(books.waitForExistence(timeout: 5))
+        open("-demo", "-dark")
+        app.buttons["More"].tap()
+        app.buttons["The month"].tap()
+        XCTAssert(app.staticTexts[name].waitForExistence(timeout: 8))
+        sleep(1)
+        picture("Mb month, dark")
+    }
+
+    /// The page is drawn by the app, in a hand that comes with iOS.
+    func testPaper() {
+        open("-demo", "-paper")
+        app.buttons["Add a line"].tap()
+        app.buttons["Read a page"].tap()
+        let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label ENDSWITH 'lines'")).firstMatch
+        let got = add.waitForExistence(timeout: 90)
+        picture("Pa read")
+        XCTAssert(got, "it read something")
+        XCTAssertEqual(add.label, "Add 7 lines")
+        add.tap()
+        XCTAssert(app.staticTexts["7 lines added to today"].waitForExistence(timeout: 5))
+        let paint = line("buy lighter grey paint")
+        for _ in 0..<4 where !paint.exists { app.swipeUp() }
+        picture("Pb on the page")
+        XCTAssert(paint.exists)
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssert(paint.waitForNonExistence(timeout: 5), "one undo for all of it")
+        open("-demo")
+        app.buttons["More"].tap()
+        app.buttons["Read a page"].tap()
+        XCTAssert(app.buttons["Choose a photo"].waitForExistence(timeout: 5))
+        picture("Pc start")
+    }
+
+    func testThirdTimeAround() {
+        open("-demo", "-old")
+        let circle = app.buttons["Moved 3 times. Do it, shelve it or cross it out"], garage = app.buttons["clean the garage"]
+        XCTAssert(circle.waitForExistence(timeout: 20))
+        picture("U circle")
+        circle.tap()
+        XCTAssert(app.buttons["Do it"].waitForExistence(timeout: 5))
+        picture("Ub three ways")
+        app.buttons["Do it"].tap()
+        XCTAssert(circle.waitForNonExistence(timeout: 5))
+        XCTAssert(garage.exists)
+        app.buttons["take back"].tap()
+        XCTAssert(circle.waitForExistence(timeout: 5))
+        circle.tap()
+        app.buttons["Cross out"].tap()
+        XCTAssert(garage.waitForNonExistence(timeout: 5))
+        app.buttons["take back"].tap()
+        XCTAssert(circle.waitForExistence(timeout: 5))
+        circle.tap()
+        app.buttons["Shelve"].tap()
+        XCTAssert(garage.waitForNonExistence(timeout: 5))
+        app.buttons["Scrap"].tap()
+        let shelf = app.buttons.matching(NSPredicate(format: "label CONTAINS 'clean the garage'")).firstMatch
+        XCTAssert(shelf.waitForExistence(timeout: 5))
+        picture("Uc shelved")
+        shelf.tap()
+        app.buttons["To today"].tap()
+        app.buttons["Today"].tap()
+        XCTAssert(garage.waitForExistence(timeout: 5), "and back")
+        XCTAssertFalse(circle.exists)
     }
 
     func testRepeats() {

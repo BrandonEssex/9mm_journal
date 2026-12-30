@@ -15,28 +15,91 @@ extension Color {
     static let soft = pair(0x5D616A, 0xA3A5AB)
     static let rule = pair(0xCFE0EE, 0x2A3138)
     static let pick = pair(0xE6F0FC, 0x1F2D3F)
+    static let back = pair(0xF6F4EF, 0x25272B)
     static let bad = pair(0xC02A1B, 0xFF8A7A)
 }
 
 struct Main: View {
     @Bindable var book: Book
+    @State private var turner: Turner
+    @State private var room = Turner.Room()
+    @State private var turning = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    init(book: Book) {
+        self.book = book
+        _turner = State(initialValue: Turner(book))
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Head(book: book)
-            switch book.tab {
-            case .today: Page(book: book)
-            case .week: Week(book: book)
-            case .scrap: ScrapPage(book: book)
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                title
+                switch book.tab {
+                case .today: if let m = book.month { Month(book: book, turner: turner, date: m).id(m) } else { Page(book: book, turner: turner) }
+                case .week: Week(book: book, turner: turner).id(book.weekDate)
+                case .scrap: ScrapPage(book: book)
+                }
+            }
+            Turning(turner: turner)
+            Tools(book: book, turner: turner, high: room.head)
+        }
+        .background { // how much room there is, for the pictures of the pages
+            GeometryReader { g in
+                let i = g.safeAreaInsets
+                Color.clear.onChange(of: [g.size.width, g.size.height, i.top, i.bottom], initial: true) {
+                    guard book.editing == nil, !book.adding else { return } // the keyboard is up
+                    room.size = CGSize(width: g.size.width, height: g.size.height + i.top + i.bottom)
+                    (room.top, room.foot) = (i.top, i.bottom)
+                }
             }
         }
+        .onChange(of: scheme, initial: true) { room.scheme = scheme }
+        .onChange(of: type, initial: true) { room.type = type }
+        .onChange(of: scale, initial: true) { room.scale = scale }
+        .onChange(of: calm, initial: true) { room.calm = calm }
+        .onChange(of: room, initial: true) { turner.room = room }
+        .onChange(of: book.changes) { turner.warm() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in turner.cool() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in turner.warm() }
         .background(Color.paper)
         .foregroundStyle(Color.ink)
         .tint(Color.act)
         .safeAreaInset(edge: .bottom, spacing: 0) { foot }
         .sheet(isPresented: $book.adding) { Add(book: book) }
+        .sheet(isPresented: $book.reading) { PaperIn(book: book) }
         .sheet(item: $book.search) { Find(book: book, words: $0.words) }
         .modifier(Sending(book: book, here: book.search == nil))
+    }
+
+    /// The date over the page is part of the paper: it can be tapped for the month, and pulled to turn the page.
+    @ViewBuilder
+    private var title: some View {
+        let t = Title(book: book, leaf: book.tab == .scrap ? nil : book.leaf)
+            .contentShape(.rect)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.head = $0 }
+        if book.tab == .scrap {
+            t
+        } else {
+            t.onTapGesture { if book.tab == .today { turner.month() } }
+                .gesture(
+                    DragGesture(minimumDistance: 14)
+                        .onChanged { g in
+                            if !turning {
+                                turning = true
+                                turner.drag(g.translation.width, from: 0.1)
+                            }
+                            turner.drag(g.translation.width)
+                        }
+                        .onEnded { g in
+                            turner.drop(g.velocity.width, go: true)
+                            turning = false
+                        }
+                )
+        }
     }
 
     /// While a line is being written this sits right on top of the keyboard, and the page ends above it.
@@ -84,7 +147,7 @@ struct Main: View {
 
     private func tab(_ name: String, _ icon: String, _ t: Book.Tab) -> some View {
         Button {
-            if t == .week { book.thisWeek() } else if t == .scrap { book.tab = t } else if book.tab != .today || book.date != book.today { book.show(book.today) }
+            if t == .week { book.thisWeek() } else if t == .scrap { book.tab = t } else if book.tab != .today || book.month != nil || book.date != book.today { book.show(book.today) }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 20, weight: .medium)).frame(height: 24)
@@ -100,13 +163,9 @@ struct Main: View {
     }
 }
 
-struct Head: View {
-    let book: Book
-
-    @State private var explaining = false
-    @State private var choosing = false
-    @State private var repeating = false
-    @State private var wearing = false
+/// What page this is.
+struct Title: View {
+    let book: Book, leaf: Leaf?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -115,15 +174,73 @@ struct Head: View {
                 Text(big).font(.title.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 8)
-            if book.tab != .scrap {
-                button(book.tab == .today ? "The day before" : "The week before", "chevron.left") { book.turn(-1) }
-                button(book.tab == .today ? "The day after" : "The week after", "chevron.right") { book.turn(1) }
+            Color.clear.frame(width: leaf == nil ? 82 : 162, height: 44) // Tools are over this
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the page itself takes any size
+        .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
+    }
+
+    private var small: String {
+        switch leaf {
+        case nil: return "Stays where you put it"
+        case .month(let d): return Dates.date(d).formatted(.dateTime.year())
+        case .week(let d):
+            switch monday(d) {
+            case monday(book.today): return "This week"
+            case monday(Dates.add(-7, to: book.today)): return "Last week"
+            case monday(Dates.add(7, to: book.today)): return "Next week"
+            default: return Dates.date(d).formatted(.dateTime.year())
             }
-            button("Undo", "arrow.uturn.backward") { book.undo() }.disabled(!book.canUndo)
+        case .day(let d):
+            if d == book.today {
+                let left = book.date == d ? book.day.left : book.peek(d).left
+                return left > 0 ? "Today, \(left) left" : "Today"
+            }
+            if d == Dates.add(-1, to: book.today) { return "Yesterday" }
+            if d == Dates.add(1, to: book.today) { return "Tomorrow" }
+            return Dates.date(d).formatted(.dateTime.month(.wide).year())
+        }
+    }
+
+    private var big: String {
+        switch leaf {
+        case nil: return "Scrap"
+        case .month(let d): return Dates.date(d).formatted(.dateTime.month(.wide))
+        case .week(let d):
+            let f = Date.FormatStyle.dateTime.month(.abbreviated).day(), a = monday(d)
+            return "\(Dates.date(a).formatted(f)) to \(Dates.date(Dates.add(6, to: a)).formatted(f))"
+        case .day(let d): return Dates.date(d).formatted(.dateTime.weekday(.wide).day())
+        }
+    }
+
+    private func monday(_ d: String) -> String {
+        Dates.add(-((Calendar(identifier: .gregorian).component(.weekday, from: Dates.date(d)) + 5) % 7), to: d)
+    }
+}
+
+/// The buttons beside the title. They stay where they are while a page turns under them.
+struct Tools: View {
+    let book: Book, turner: Turner, high: CGFloat
+
+    @State private var explaining = false
+    @State private var choosing = false
+    @State private var repeating = false
+    @State private var wearing = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            if book.tab != .scrap {
+                button("The \(kind) before", "chevron.left") { turner.turn(-1) }
+                button("The \(kind) after", "chevron.right") { turner.turn(1) }
+            }
+            button("Undo", "arrow.uturn.backward") { withAnimation(.snappy) { book.undo() } }.disabled(!book.canUndo)
             Menu {
                 Button("How it works", systemImage: "questionmark.circle") { explaining = true }
                 Button("Find a line", systemImage: "magnifyingglass") { book.search = .init(words: "") }
+                Button("The month", systemImage: "square.grid.3x3") { book.tab = .today; if book.month == nil { turner.month() } }
                 Button("Go to a day", systemImage: "calendar") { choosing = true }
+                Button("Read a page", systemImage: "camera") { book.read() }
                 Button("What repeats", systemImage: "repeat") { repeating = true }
                 Button("App icon", systemImage: "app") { wearing = true }
                 if book.isShared == false {
@@ -134,42 +251,20 @@ struct Head: View {
             }
             .accessibilityLabel("More")
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the page itself takes any size
-        .padding(.leading, 18).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(height: max(44, high - 14))
+        .padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
         .sheet(isPresented: $explaining) { Guide() }
         .sheet(isPresented: $repeating) { Repeats(book: book) }
         .sheet(isPresented: $wearing) { PickIcon() }
         .sheet(isPresented: $choosing) { PickDay(date: book.date) { book.show($0) } }
     }
 
+    private var kind: String { book.tab == .week ? "week" : book.month != nil ? "month" : "day" }
+
     private func button(_ name: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) { Image(systemName: icon).font(.title3).frame(width: 40, height: 44).contentShape(.rect) }
             .accessibilityLabel(name)
-    }
-
-    private var small: String {
-        if book.tab == .scrap { return "Stays where you put it" }
-        if book.tab == .week {
-            switch book.weekDate {
-            case book.today: return "This week"
-            case Dates.add(-7, to: book.today): return "Last week"
-            case Dates.add(7, to: book.today): return "Next week"
-            default: return Dates.date(book.weekDate).formatted(.dateTime.year())
-            }
-        }
-        if book.date == book.today { return book.day.left > 0 ? "Today, \(book.day.left) left" : "Today" }
-        if book.date == Dates.add(-1, to: book.today) { return "Yesterday" }
-        if book.date == Dates.add(1, to: book.today) { return "Tomorrow" }
-        return Dates.date(book.date).formatted(.dateTime.month(.wide).year())
-    }
-
-    private var big: String {
-        if book.tab == .scrap { return "Scrap" }
-        if book.tab == .week, let a = book.week.first, let b = book.week.last {
-            let f = Date.FormatStyle.dateTime.month(.abbreviated).day()
-            return "\(Dates.date(a.date).formatted(f)) to \(Dates.date(b.date).formatted(f))"
-        }
-        return Dates.date(book.date).formatted(.dateTime.weekday(.wide).day())
     }
 }
 
@@ -182,7 +277,7 @@ struct Toast: View {
             HStack(spacing: 0) {
                 Text(m).padding(.leading, 18).padding(.trailing, book.takesBack ? 0 : 18)
                 if book.takesBack {
-                    Button { book.undo() } label: {
+                    Button { withAnimation(.snappy) { book.undo() } } label: {
                         Text("Undo").bold().fixedSize().padding(.horizontal, 18).frame(minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(Dim())
@@ -260,8 +355,9 @@ struct Picked: View {
     var body: some View {
         if book.asking == line.ref {
             Group {
-                Button { book.drop(line) } label: { BarLabel("Let go", "trash") }
-                Button { book.keep(line) } label: { BarLabel("Keep", "checkmark", strong: true) }
+                Button { withAnimation(.snappy) { book.cross(line) } } label: { BarLabel("Cross out", "strikethrough") }
+                Button { withAnimation(.snappy) { book.shelve(line) } } label: { BarLabel("Shelve", "archivebox") }
+                Button { withAnimation(.snappy) { book.first(line) } } label: { BarLabel("Do it", "arrow.up", strong: true) }
             }
             .buttonStyle(Dim())
         } else {

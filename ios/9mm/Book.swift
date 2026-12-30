@@ -17,7 +17,11 @@ final class Book {
     private(set) var fresh = false
     /// A day in the week that's showing.
     private(set) var weekDate = Dates.name(.now)
-    var tab = Tab.today { didSet { if tab != oldValue { stop(); leave(week: oldValue == .week); load() } } }
+    var tab = Tab.today { didSet { if tab != oldValue { stop(); leave(week: oldValue == .week); month = nil; load() } } }
+    /// A day of the month that's showing, when it's a month and not a day.
+    private(set) var month: String?
+    private(set) var monthDays: [Day] = []
+    let sweep = Sweep()
 
     /// The line the bar at the bottom is about.
     private(set) var picked: Ref?
@@ -35,6 +39,8 @@ final class Book {
 
     /// The quick add sheet is up.
     var adding = false
+    /// A written page is being read from a photo.
+    var reading = false
     /// The line that a day is being picked for.
     var sending: Line?
 
@@ -49,7 +55,7 @@ final class Book {
     /// Goes up whenever something may have changed, so Find can look again.
     private(set) var changes = 0
 
-    /// The task that's being asked about: keep it, or let it go.
+    /// The task that's being asked about: do it, shelve it or cross it out.
     var asking: Ref?
 
     /// Words being written on the scrap sheet: where, and the ones they take the place of.
@@ -101,9 +107,11 @@ final class Book {
     }
 
     /// The lines on the page that aren't folded away.
-    var lines: [Line] {
+    var lines: [Line] { shown(page) }
+
+    func shown(_ lines: [Line]) -> [Line] {
         var hidden = Int.max
-        return page.filter { l in
+        return lines.filter { l in
             if l.depth > hidden { return false }
             hidden = isFolded(l) ? l.depth : .max
             return true
@@ -112,7 +120,36 @@ final class Book {
 
     func isFolded(_ l: Line) -> Bool { l.kids > 0 && folded.contains(l.ref.date + l.text) }
 
-    func fold(_ l: Line) { folded.formSymmetricDifference([l.ref.date + l.text]) }
+    func fold(_ l: Line) {
+        folded.formSymmetricDifference([l.ref.date + l.text])
+        changes += 1
+    }
+
+    // Pages that aren't open, for the pictures of them.
+    func peek(_ date: String) -> Day {
+        date == day.date ? day : Core.ask(Ask(do: "day", date: date, today: today)).days?.first ?? Day(date: date, lines: [], left: 0)
+    }
+    func peekWeek(_ date: String) -> [Day] { Core.ask(Ask(do: "week", date: date)).days ?? [] }
+    func peekMonth(_ date: String) -> [Day] { Core.ask(Ask(do: "month", date: date)).days ?? [] }
+
+    /// The page that's open.
+    var leaf: Leaf { tab == .week ? .week(weekDate) : month.map { .month($0) } ?? .day(day.date) }
+
+    func go(_ leaf: Leaf) {
+        switch leaf {
+        case .day(let d): show(d)
+        case .week(let d):
+            weekDate = d
+            if tab == .week { stop(); load() } else { tab = .week }
+        case .month(let d):
+            stop()
+            tab = .today
+            month = d
+            load()
+        }
+    }
+
+    func line(_ r: Ref) -> Line? { known.first { $0.ref == r } }
 
     var pickedLine: Line? { picked.flatMap { p in known.first { $0.ref == p } } }
 
@@ -129,6 +166,7 @@ final class Book {
     var canUnnest: Bool { (pickedLine?.depth ?? 0) > 0 }
 
     func load() {
+        if let m = month { monthDays = peekMonth(m) }
         if tab == .week { week = Core.ask(Ask(do: "week", date: weekDate)).days ?? [] }
         if tab == .scrap { scraps = Core.ask(Ask(do: "scrap")).scraps ?? [] }
         let a = Core.ask(Ask(do: "day", date: day.date, today: today))
@@ -154,13 +192,6 @@ final class Book {
     }
     @ObservationIgnored private var glancing: Task<Void, Never>?
 
-    /// The day or the week before (-1) or after (1).
-    func turn(_ by: Int) {
-        if tab == .today { return show(Dates.add(by, to: date)) }
-        weekDate = Dates.add(7 * by, to: weekDate)
-        load()
-    }
-
     func thisWeek() {
         weekDate = today
         if tab == .week { load() } else { tab = .week }
@@ -170,6 +201,7 @@ final class Book {
         stop()
         leave()
         day = Day(date: date, lines: [], left: 0)
+        month = nil
         tab = .today
         load()
     }
@@ -207,6 +239,7 @@ final class Book {
     }
 
     func pick(_ l: Line) {
+        guard !sweep.busy else { return }
         if editing != nil { finish() }
         // a line above it may just have been written
         guard let l = known.first(where: { $0.ref == l.ref }) ?? known.first(where: { $0.ref.date == l.ref.date && $0.ref.raw == l.ref.raw }) else { return }
@@ -332,6 +365,7 @@ final class Book {
     }
 
     func toggle(_ l: Line) {
+        guard !sweep.busy else { return }
         let mine = picked == l.ref, open = editing == l.ref, put = finish()
         guard let r = open ? put : l.ref else { return }
         switch l.mark {
@@ -353,15 +387,35 @@ final class Book {
         if act(Ask(do: "drop", ref: put(l))) != nil { say("Deleted", undo: true) }
     }
 
-    /// It has come along for days: is it still worth doing?
-    func question(_ l: Line) {
-        stop()
-        (picked, asking) = (l.ref, l.ref)
+    /// A swipe to the right: done, or open again.
+    func done(_ l: Line) {
+        guard l.ticks else { return }
+        let r = put(l)
+        act(Ask(do: "finish", ref: r))
     }
 
-    func keep(_ l: Line) {
+    /// Where a swipe to the left sends a line: tomorrow, or the day after a page that's further on.
+    func after(_ l: Line) -> String { Dates.add(1, to: max(l.ref.date, today)) }
+
+    /// It has moved three times: is it still worth doing?
+    func question(_ l: Line) {
+        guard !sweep.busy else { return }
+        let was = asking
         stop()
-        act(Ask(do: "keep", date: l.ref.date, text: l.text))
+        if was != l.ref { (picked, asking) = (l.ref, l.ref) }
+    }
+
+    /// First on the page, and nothing asks about it for another three days.
+    func first(_ l: Line) {
+        if act(Ask(do: "first", ref: put(l))) != nil { say("First on the page", undo: true) }
+    }
+
+    func shelve(_ l: Line) {
+        if act(Ask(do: "shelve", ref: put(l))) != nil { say("On the Scrap sheet", undo: true) }
+    }
+
+    func cross(_ l: Line) {
+        if act(Ask(do: "drop", ref: put(l))) != nil { say("Crossed out", undo: true) }
     }
 
     func bringBack(_ l: Line) {
@@ -419,6 +473,30 @@ final class Book {
         picked = nil
         if n > 0 { say(n == 1 ? "1 line added" : "\(n) lines added", undo: true) }
         return n
+    }
+
+    // MARK: A written page
+
+    func lines(from boxes: [Box]) -> [Penned] { Core.ask(Ask(do: "paper", boxes: boxes)).lines ?? [] }
+
+    /// Writes what was read, all of it in one go that one undo takes back.
+    func enter(_ lines: [Penned], on date: String) -> Bool {
+        stop()
+        guard let n = act(Ask(do: "enter", date: date, lines: lines))?.count, n > 0 else { return false }
+        say((n == 1 ? "1 line" : "\(n) lines") + " added to \(Dates.say(date))", undo: true)
+        if date < today { leave() }
+        return true
+    }
+
+    /// Up comes the camera, after whatever is up now has gone down.
+    func read() {
+        let wait = adding || search != nil
+        (adding, search) = (false, nil)
+        stop()
+        Task {
+            if wait { try? await Task.sleep(for: .milliseconds(700)) }
+            reading = true
+        }
     }
 
     /// The line and what's under it, as Markdown for another app.
@@ -526,6 +604,7 @@ final class Book {
             weekDate = now
             day = Day(date: now, lines: [], left: 0)
             tab = .today
+            month = nil
         }
         load()
         // What was finished on the Mac shouldn't come along, so the folder goes first, for a few seconds at the most.

@@ -35,6 +35,9 @@ struct Line: Codable, Hashable, Sendable {
     /// How many days it has come along, once that's worth asking about.
     var days: Int?
 
+    /// There's something to finish, or to open again.
+    var ticks: Bool { mark == .task || mark == .waiting || mark == .done }
+
     /// It can go to another day. One that's done stays where it is.
     var goes: Bool { mark != .done && mark != .plain }
 }
@@ -68,6 +71,19 @@ struct Chore: Codable, Hashable, Sendable {
     var said: String
 }
 
+/// A line that was read on a photo.
+struct Penned: Codable, Hashable, Sendable {
+    var depth: Int
+    var mark: Mark
+    var text: String
+}
+
+/// Words on a photo, and where they are. Y goes down.
+struct Box: Codable, Sendable {
+    var x: Double, y: Double, w: Double, h: Double
+    var text: String
+}
+
 /// A question for the journal. See phone/phone.go for what each one does.
 struct Ask: Encodable {
     var `do`: String
@@ -85,6 +101,8 @@ struct Ask: Encodable {
     var y: Int?
     var coming: [String]?
     var when: String?
+    var boxes: [Box]?
+    var lines: [Penned]?
 }
 
 struct Answer: Decodable {
@@ -102,6 +120,7 @@ struct Answer: Decodable {
     var gone: [Line]?
     var chores: [Chore]?
     var glance: [Glance]?
+    var lines: [Penned]?
 }
 
 /// The journal itself, which is the same code as the terminal app. It's asked one thing at a time, from the main thread.
@@ -144,6 +163,11 @@ enum Dates {
         if name == add(1, to: today) { return "tomorrow" }
         let near = (add(2, to: today)...add(7, to: today)).contains(name)
         return date(name).formatted(near ? .dateTime.weekday(.wide) : .dateTime.weekday(.wide).month(.wide).day())
+    }
+
+    /// The first of the month before or after, however long the months are.
+    static func month(_ by: Int, from name: String) -> String {
+        Self.name(calendar.date(byAdding: .month, value: by, to: date(name.prefix(8) + "01")) ?? date(name))
     }
 
     static func add(_ days: Int, to name: String) -> String {

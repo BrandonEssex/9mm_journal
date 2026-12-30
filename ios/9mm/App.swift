@@ -36,7 +36,13 @@ struct NineApp: App {
     @ViewBuilder
     private var start: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-glance") { GlanceSamples() } else { Main(book: book) }
+        if ProcessInfo.processInfo.arguments.contains("-glance") {
+            GlanceSamples()
+        } else if ProcessInfo.processInfo.arguments.contains("-motion") {
+            MotionSamples(book: book)
+        } else {
+            Main(book: book)
+        }
         #else
         Main(book: book)
         #endif

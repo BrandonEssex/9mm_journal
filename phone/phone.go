@@ -69,7 +69,9 @@ type Ask struct {
 	Y     int               `json:"y"`
 	// Coming are files the shared folder has but this phone hasn't fetched yet.
 	Coming []string `json:"coming"`
-	When   string   `json:"when"` // when a chore comes back: "mon,thu"
+	When   string   `json:"when"`  // when a chore comes back: "mon,thu"
+	Boxes  []Box    `json:"boxes"` // what was read on a photo
+	Lines  []Line   `json:"lines"` // lines to write as they are
 }
 
 // Answer is what comes back. Error is empty when it worked, and "changed" when the line is no longer what it was.
@@ -88,6 +90,7 @@ type Answer struct {
 	Gone     []Line            `json:"gone,omitempty"` // found, but deleted
 	Chores   []Chore           `json:"chores,omitempty"`
 	Glance   []Glance          `json:"glance,omitempty"`
+	Lines    []Line            `json:"lines,omitempty"` // what a photo says
 }
 
 // Call answers one question.
@@ -158,6 +161,10 @@ func (a *App) answer(q Ask) (*Answer, error) {
 		return &Answer{At: at, Deep: max(0, deep+1-q.By)}, err
 	case "paste":
 		return a.paste(q)
+	case "paper": // a photo of a written page, as lines to look over
+		return &Answer{Lines: paper(q.Boxes)}, nil
+	case "enter":
+		return a.enter(q)
 	case "day":
 		d := a.day(q.Date)
 		if q.Date == q.Today {
@@ -184,6 +191,15 @@ func (a *App) answer(q Ask) (*Answer, error) {
 	case "week":
 		out := &Answer{}
 		for _, d := range journal.Week(q.Date) {
+			out.Days = append(out.Days, a.day(d))
+		}
+		return out, nil
+	case "month": // every day of the month this date is in
+		if !journal.IsDate(q.Date) {
+			return nil, fmt.Errorf("%q isn't a day", q.Date)
+		}
+		out := &Answer{}
+		for d := q.Date[:8] + "01"; d[:7] == q.Date[:7]; d = journal.AddDays(d, 1) {
 			out.Days = append(out.Days, a.day(d))
 		}
 		return out, nil
@@ -278,6 +294,23 @@ func (a *App) line(q Ask) (*Answer, error) {
 		if u, err = a.j.Toggle(r); err == nil {
 			at = a.now(r)
 		}
+	case "finish": // like toggle, but something that was waiting is done too
+		if journal.ParseLine(r.Raw).Open() {
+			u, err = a.j.Finish(r)
+		} else {
+			u, err = a.j.Toggle(r)
+		}
+		if err == nil {
+			at = a.now(r)
+		}
+	case "first":
+		u, at, err = a.j.First(r)
+	case "shelve":
+		u, err = a.j.Shelve(r, func(s *journal.Sheet, rows []string) {
+			rows = rowsOf(strings.Join(rows, "\n"))
+			x, y := near(s, rows, 2, len(s.Rows)+1)
+			write(s, rows, x, y)
+		})
 	case "nest":
 		u, at, err = a.j.Nest(r, q.By)
 	case "slide":

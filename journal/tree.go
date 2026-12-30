@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"errors"
 	"slices"
 	"strings"
 )
@@ -267,4 +268,70 @@ func leave(ls []Line, i int) []Line {
 		ls[k] = ls[k].Set(Moved, ls[k].Text)
 	}
 	return out
+}
+
+// First puts a line at the top of its page, with what's under it, and starts its count again: it's what someone chose to
+// do. One that's under another line stays there.
+func (j *Journal) First(r Ref) (Undo, Ref, error) {
+	to := r
+	u, err := j.do(func(t *tx) error {
+		ls, err := t.lines(r.File)
+		if err != nil {
+			return err
+		}
+		i, err := find(ls, r)
+		if err != nil {
+			return err
+		}
+		if err := t.jot(keptFile, strings.TrimSuffix(r.File, ".txt"), ls[i].Text); err != nil {
+			return err
+		}
+		to.Index = i
+		if parent(ls, i) >= 0 {
+			return nil
+		}
+		k := slices.IndexFunc(ls, func(l Line) bool { return l.Mark != Plain })
+		to.Index = k
+		return t.putLines(r.File, slices.Concat(ls[:k], ls[i:end(ls, i)], ls[k:i], ls[end(ls, i):]))
+	})
+	return u, to, err
+}
+
+// Shelve takes a line off the days, with what's still going on under it, and puts the words on the scrap sheet, where put
+// finds the room. The page keeps a >, and the count starts again if it ever comes back.
+func (j *Journal) Shelve(r Ref, put func(s *Sheet, rows []string)) (Undo, error) {
+	return j.do(func(t *tx) error {
+		ls, err := t.lines(r.File)
+		if err != nil {
+			return err
+		}
+		i, err := find(ls, r)
+		if err != nil {
+			return err
+		}
+		if !ls[i].goes() {
+			return errors.New("only an open task, an event or a note can be shelved")
+		}
+		b, err := t.read(ScrapFile)
+		if err != nil {
+			return err
+		}
+		text, s := ls[i].Text, ParseSheet(string(b))
+		var rows []string
+		for _, l := range leave(ls, i) {
+			words := l.Text // when that's enough for Lift to read it back as what it was
+			if t, ok := Typed(words); !ok || t.Mark != l.Mark || t.Text != l.Text {
+				words = l.Editable()
+			}
+			rows = append(rows, l.Pre+words)
+		}
+		put(s, rows)
+		if err := t.put(ScrapFile, s.bytes()); err != nil {
+			return err
+		}
+		if err := t.jot(keptFile, strings.TrimSuffix(r.File, ".txt"), text); err != nil {
+			return err
+		}
+		return t.putLines(r.File, ls)
+	})
 }

@@ -13,6 +13,8 @@
 			<string>Nine em em</string>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>To read a page you wrote by hand. The photo isn't kept.</string>
 	<key>NineGroup</key>
 	<string>group.$(APP_ID)</string>
 	<key>NSUbiquitousContainers</key>

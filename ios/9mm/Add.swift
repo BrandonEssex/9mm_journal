@@ -34,6 +34,7 @@ struct Add: View {
                     Text("Add a line").font(.headline).accessibilityAddTraits(.isHeader)
                 }
                 Spacer()
+                Button("Read a page", systemImage: "camera") { book.read() }.labelStyle(.iconOnly).font(.title3).frame(width: 52, height: 44)
                 Button("Done") { dismiss() }.frame(minHeight: 44) // what's still in the field is added on the way out
             }
             HStack(alignment: .bottom, spacing: 12) {

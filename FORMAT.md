@@ -94,6 +94,9 @@ After three moves 9mm asks whether to keep the task. "Keep" adds a line to `.kep
 Pages before that date no longer count. "Let go" takes the line off today's page, and adds a line like that to `.letgo`.
 Find shows a task marked `>` only when it's in there.
 
+A line that's shelved goes to the scrap sheet with what's under it. Its page keeps it with a `>`, and it gets a line in
+`.kept`, so that its count starts again if it comes back.
+
 A `~` is never asked about and isn't counted as left. When it's taken up again, it gets a line in `.kept`, so that the
 days it waited don't count.
 
