@@ -24,7 +24,7 @@ struct GlanceSamples: View {
 struct MotionSamples: View {
     let book: Book
     @State private var turner: Turner
-    @State private var took: Double
+    @State private var took: String
     private let size = CGSize(width: 393, height: 852)
 
     init(book: Book) {
@@ -34,7 +34,11 @@ struct MotionSamples: View {
         _turner = State(initialValue: t)
         let from = Date.now
         _ = t.picture(.day(book.today))
-        _took = State(initialValue: Date.now.timeIntervalSince(from) * 1000)
+        let then = Date.now
+        _ = t.picture(.day(Dates.add(1, to: book.today)))
+        let last = Date.now
+        _ = t.picture(.day(book.today)) // from the ones that are kept
+        _took = State(initialValue: "\(Int(then.timeIntervalSince(from) * 1000)), \(Int(last.timeIntervalSince(then) * 1000)) and \(Int(Date.now.timeIntervalSince(last) * 1000))")
     }
 
     var body: some View {
@@ -54,7 +58,7 @@ struct MotionSamples: View {
                 }
             }
         }
-        .overlay(alignment: .bottom) { Text("a picture takes \(Int(took)) ms").offset(y: 40) }
+        .overlay(alignment: .bottom) { Text("pictures take \(took) ms").offset(y: 40) }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.gray.opacity(0.4))

@@ -43,8 +43,8 @@ final class Turner {
     @ObservationIgnored var room = Room() { didSet { if room != oldValue { kept = [:]; warm() } } }
     @ObservationIgnored weak var scroll: UIScrollView?
     @ObservationIgnored private let book: Book
-    @ObservationIgnored private var kept: [Leaf: UIImage] = [:]
-    @ObservationIgnored private var keptAt = 0
+    /// Pictures that were taken before, and what the page said then.
+    @ObservationIgnored private var kept: [Leaf: (said: Int, picture: UIImage)] = [:]
     @ObservationIgnored private var warming: Task<Void, Never>?
     @ObservationIgnored private var landing: (() -> Void)?
     @ObservationIgnored private var quiet = 0
@@ -59,26 +59,43 @@ final class Turner {
     private var offset: CGFloat { scroll.map { max(0, $0.contentOffset.y + $0.adjustedContentInset.top) } ?? 0 }
 
     func picture(_ leaf: Leaf, down: CGFloat = 0) -> UIImage? {
-        if keptAt != book.changes { (kept, keptAt) = ([:], book.changes) }
-        if down == 0, let p = kept[leaf] { return p }
+        let said = down == 0 ? says(leaf) : 0
+        if down == 0, let k = kept[leaf], k.said == said { return k.picture }
         guard room.size.width > 0 else { return nil }
         let r = ImageRenderer(content: Still(book: book, leaf: leaf, room: room, down: down)
             .environment(\.colorScheme, room.scheme)
             .environment(\.dynamicTypeSize, room.type))
         (r.scale, r.isOpaque) = (room.scale, true)
         let p = r.uiImage
-        if down == 0 { kept[leaf] = p }
+        if down == 0, let p { kept[leaf] = (said, p) }
         return p
     }
 
-    /// Something changed: the pictures are old. The three that are likely to be needed are taken again when it's quiet.
+    private func says(_ leaf: Leaf) -> Int {
+        var h = Hasher()
+        h.combine(book.today)
+        h.combine(book.fresh)
+        switch leaf {
+        case .day(let d):
+            let day = book.peek(d)
+            h.combine(day.left)
+            for l in book.shown(day.lines) { h.combine(l); h.combine(book.isFolded(l)) }
+        case .week(let d): h.combine(book.peekWeek(d))
+        case .month(let d): h.combine(book.peekMonth(d))
+        }
+        return h.finalize()
+    }
+
+    /// The three pictures that are likely to be needed are taken when it's quiet, so a turn starts at once.
     func warm() {
-        kept = [:]
         warming?.cancel()
         warming = Task {
-            try? await Task.sleep(for: .milliseconds(500))
-            for by in [0, 1, -1] {
-                guard !Task.isCancelled, book.tab == .today, book.month == nil, book.editing == nil, !book.sweep.busy, idle else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            for by in [1, 0, -1] {
+                guard !Task.isCancelled, book.tab == .today, book.month == nil, book.editing == nil, !book.adding, !book.sweep.busy, idle,
+                      scroll?.isDragging != true, scroll?.isDecelerating != true else { return }
+                let near = [-1, 0, 1].map { book.leaf.next($0) }
+                kept = kept.filter { near.contains($0.key) }
                 _ = picture(book.leaf.next(by))
                 try? await Task.sleep(for: .milliseconds(60))
             }
