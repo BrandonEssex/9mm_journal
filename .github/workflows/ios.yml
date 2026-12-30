@@ -27,6 +27,9 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           phone=$(xcrun simctl list devices available | grep -E '^ +iPhone' | grep -v SE | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           only=$(grep -oE 'func test[A-Za-z]+' ios/9mmUITests/UITests.swift | awk -v p=${{ matrix.part }} 'NR % 4 == p { print "-only-testing:9mmUITests/UITests/" $2 }')
+          # "Only: testMonth" in the commit's message tries just that one, four times over
+          one=$(git log -1 --format=%b | sed -n 's/^Only: //p')
+          [ -z "$one" ] || only="-only-testing:9mmUITests/UITests/$one"
           xcrun simctl boot "$phone"
           xcrun simctl bootstatus "$phone" -b > /dev/null
           xcodebuild -project ios/9mm.xcodeproj -scheme 9mm -destination "id=$phone" -derivedDataPath ios/build/sim \

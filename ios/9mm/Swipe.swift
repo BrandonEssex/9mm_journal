@@ -98,7 +98,7 @@ struct Hand: UIViewRepresentable {
             super.didMoveToWindow()
             guard window != nil else {
                 scroll?.removeGestureRecognizer(pan)
-                scroll?.removeGestureRecognizer(pinch)
+                pinch.view?.removeGestureRecognizer(pinch)
                 return scroll = nil
             }
             var up = superview
@@ -107,7 +107,7 @@ struct Hand: UIViewRepresentable {
             scroll = s
             turner.scroll = s
             s.addGestureRecognizer(pan)
-            s.addGestureRecognizer(pinch)
+            (window?.rootViewController?.view ?? s).addGestureRecognizer(pinch) // a finger may be on the date or the buttons
             s.panGestureRecognizer.require(toFail: pan)
         }
 
