@@ -154,6 +154,9 @@ struct Hand: UIViewRepresentable {
         }
 
         @objc private func pinched() {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-felt") { book.say("\(pinch.state.rawValue) \(pinch.numberOfTouches) \(pinch.scale) \(turner.idle)", for: .seconds(20)) }
+            #endif
             switch pinch.state {
             case .began, .changed:
                 if turner.pull == nil, pinch.scale < 0.98 {

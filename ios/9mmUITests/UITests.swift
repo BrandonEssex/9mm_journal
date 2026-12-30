@@ -498,7 +498,18 @@ final class UITests: XCTestCase {
         let books = app.buttons["return the library books"]
         XCTAssert(books.waitForExistence(timeout: 20))
         let name = Date.now.formatted(.dateTime.month(.wide)), day = Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        open("-demo", "-felt")
+        XCTAssert(books.waitForExistence(timeout: 20))
         app.pinch(withScale: 0.35, velocity: -1.5)
+        if !app.staticTexts[name].waitForExistence(timeout: 5) {
+            picture("Mx app")
+            app.scrollViews.firstMatch.pinch(withScale: 0.35, velocity: -1.5)
+            sleep(2)
+            picture("My page")
+            app.buttons["2:00 dentist"].pinch(withScale: 0.35, velocity: -1)
+            sleep(2)
+            picture("Mz line")
+        }
         XCTAssert(app.staticTexts[name].waitForExistence(timeout: 8), "the month")
         sleep(1)
         picture("Ma month")
