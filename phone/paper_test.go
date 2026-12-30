@@ -2,6 +2,7 @@ package phone
 
 import (
 	"fmt"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -283,5 +284,78 @@ func TestShelvedWhileTheMacRolled(t *testing.T) {
 	t.Logf("%q %q %v", b, p.sheet(), a.Files)
 	if !strings.Contains(p.sheet(), "clean the garage") || !strings.Contains(string(b), "milk") {
 		t.Error("something is lost")
+	}
+}
+
+// Whatever is done to a line, in whatever order, its words are still somewhere, and taking everything back gives the
+// same files, byte for byte.
+func TestNoWordsAreLost(t *testing.T) {
+	for seed := range int64(300) {
+		r := rand.New(rand.NewSource(seed))
+		p := inMemory(t)
+		marks := []string{"•", "•", "•", "~", "○", "–", "x"}
+		n := 0
+		var words []string
+		for d := -4; d <= 0; d++ {
+			var b strings.Builder
+			for i, in := range r.Perm(6) {
+				if in = min(in, i, 3); i == 0 {
+					in = 0
+				}
+				n++
+				w := fmt.Sprintf("word%d and more", n)
+				words = append(words, fmt.Sprintf("word%d and", n))
+				fmt.Fprintf(&b, "%s%s %s\n", strings.Repeat("  ", in), marks[r.Intn(len(marks))], w)
+			}
+			p.dir.Write(journal.AddDays(today, d)+".txt", []byte(b.String()))
+		}
+		p.ask(Ask{Do: "scrapwrite", X: 3, Y: 2, Text: "word0 and\n  a sketch"})
+		words = append(words, "word0 and")
+		p.j.Roll(today)
+		p.undo = nil
+		was, steps := p.all(), 0
+		for range 25 {
+			ls := p.ask(Ask{Do: "day", Date: today, Today: today}).Days[0].Lines
+			q := Ask{Do: []string{"finish", "first", "shelve", "move", "drop", "enter", "scraplift", "toggle", "shelve"}[r.Intn(9)], Date: today, Today: today}
+			switch q.Do {
+			case "enter":
+				n++
+				q.Lines = []Line{{Mark: "task", Text: fmt.Sprintf("word%d and", n)}, {Depth: 1, Mark: "note", Text: "under it"}}
+				words = append(words, fmt.Sprintf("word%d and", n))
+			case "scraplift":
+				all := p.ask(Ask{Do: "scrap"}).Scraps
+				if len(all) == 0 {
+					continue
+				}
+				q.Scrap = &all[r.Intn(len(all))]
+			default:
+				if len(ls) == 0 {
+					continue
+				}
+				l := ls[r.Intn(len(ls))]
+				q.Ref = &l.Ref
+				if q.Do == "move" {
+					q.Date = journal.AddDays(today, 1+r.Intn(3))
+				}
+				if (q.Do == "move" || q.Do == "shelve") && l.Mark == "done" {
+					continue
+				}
+			}
+			had := len(p.undo)
+			p.ask(q)
+			steps += len(p.undo) - had
+			now := p.all()
+			for _, w := range words {
+				if !strings.Contains(now, w) {
+					t.Fatalf("seed %d: %s lost %q\n%s", seed, q.Do, w, now)
+				}
+			}
+		}
+		for range steps {
+			p.ask(Ask{Do: "undo"})
+		}
+		if p.all() != was {
+			t.Fatalf("seed %d isn't back:\n%s\nwas\n%s", seed, p.all(), was)
+		}
 	}
 }
