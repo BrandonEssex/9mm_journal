@@ -8,6 +8,10 @@ permissions:
 jobs:
   ios:
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -22,10 +26,11 @@ jobs:
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           phone=$(xcrun simctl list devices available | grep -E '^ +iPhone' | grep -v SE | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          only=$(grep -oE 'func test[A-Za-z]+' ios/9mmUITests/UITests.swift | awk -v p=${{ matrix.part }} 'NR % 4 == p { print "-only-testing:9mmUITests/UITests/" $2 }')
           xcrun simctl boot "$phone"
           xcrun simctl bootstatus "$phone" -b > /dev/null
           xcodebuild -project ios/9mm.xcodeproj -scheme 9mm -destination "id=$phone" -derivedDataPath ios/build/sim \
-            -resultBundlePath ios/build/result ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test 2>&1 | grep -E "error|Test Case|\*\*|failed|XCTAssert" || true
+            -resultBundlePath ios/build/result $only ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test 2>&1 | grep --line-buffered -E "error|Test Case|\*\*|failed|XCTAssert" || true
           xcrun xcresulttool get test-results summary --path ios/build/result | tee /tmp/summary.json | head -60
           grep -q '"result" : "Passed"' /tmp/summary.json
       - if: always()
