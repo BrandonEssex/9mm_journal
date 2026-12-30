@@ -119,6 +119,11 @@ final class UITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label ==[c] %@", words)).firstMatch
     }
 
+    /// The one in front, when the page behind a sheet has the same words.
+    private func front(_ how: String, _ words: String) -> XCUIElement? {
+        app.buttons.matching(NSPredicate(format: "label \(how) %@", words)).allElementsBoundByIndex.last { $0.isHittable }
+    }
+
     func testAdding() {
         app.buttons["Add a line"].tap()
         let field = app.textViews["new"]
@@ -127,7 +132,7 @@ final class UITests: XCTestCase {
         write("buy a washer", in: field)
         XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY)
         picture("4 add")
-        app.scrollViews.buttons["return the library books"].firstMatch.tap()
+        front("==", "return the library books")!.tap()
         app.buttons["Add"].firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
         XCTAssert(line("buy a washer").waitForExistence(timeout: 20))
@@ -200,9 +205,10 @@ final class UITests: XCTestCase {
         field.tap()
         app.buttons["Clear"].tap()
         write("dentist", in: field)
-        let hit = app.scrollViews.buttons.containing(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch
-        XCTAssert(hit.waitForExistence(timeout: 5))
-        hit.tap()
+        sleep(1)
+        let hit = front("CONTAINS", "dentist")
+        XCTAssertNotNil(hit)
+        hit?.tap()
         XCTAssert(app.buttons["Send"].waitForExistence(timeout: 5), "the line is picked on its page")
     }
 
@@ -358,15 +364,14 @@ final class UITests: XCTestCase {
         let done = app.buttons.matching(NSPredicate(format: "label == 'Done'"))
         done.element(boundBy: done.count - 1).tap() // the one over the keyboard; the other one closes Find
         // today's page is behind Find, with the same line on it
-        let paint = app.scrollViews.buttons.matching(NSPredicate(format: "label ==[c] 'paint +kitchen'")).firstMatch
-        XCTAssert(paint.waitForExistence(timeout: 5))
-        paint.tap()
+        XCTAssert(wait { front("==[c]", "paint +kitchen") != nil })
+        front("==[c]", "paint +kitchen")?.tap()
         picture("S project")
         XCTAssert(app.buttons["Open"].exists, "still in Find")
         app.buttons["Move"].firstMatch.tap()
         app.buttons["Tomorrow"].firstMatch.tap()
         XCTAssert(app.buttons["take back"].waitForExistence(timeout: 5))
-        XCTAssert(paint.exists, "it's on another day, and still in the project")
+        XCTAssert(wait { front("==[c]", "paint +kitchen") != nil }, "it's on another day, and still in the project")
     }
 
     func testFindsEverywhere() {

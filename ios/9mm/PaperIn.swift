@@ -151,7 +151,7 @@ struct PaperIn: View {
                 .strikethrough(!l.goes)
                 .padding(.vertical, 8)
             Button { withAnimation(.snappy) { r.wrappedValue.goes.toggle() } } label: {
-                Image(systemName: l.goes ? "xmark" : "plus").font(.subheadline.weight(.semibold)).foregroundStyle(l.goes ? Color.soft : Color.act)
+                Image(systemName: l.goes ? "minus.circle" : "plus.circle.fill").font(.title3).foregroundStyle(l.goes ? Color.soft : Color.act)
                     .frame(width: 50, height: 54).contentShape(.rect)
             }
             .buttonStyle(.plain)

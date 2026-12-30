@@ -322,6 +322,7 @@ struct Pulling: View, Animatable {
             Image(uiImage: pull.day)
                 .frame(width: size.width, height: max(high, 1), alignment: .top)
                 .clipShape(.rect(cornerRadius: 40 * min(1, far * 4)))
+                .overlay { RoundedRectangle(cornerRadius: 40 * min(1, far * 4)).strokeBorder(Color.soft.opacity(0.35 * Double(min(1, far * 5))), lineWidth: 2) }
                 .shadow(color: .black.opacity(0.2 * Double(min(1, far * 5))), radius: 12)
                 .scaleEffect(k / near)
                 .position(mid)

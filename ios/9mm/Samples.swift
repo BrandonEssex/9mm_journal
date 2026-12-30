@@ -24,6 +24,7 @@ struct GlanceSamples: View {
 struct MotionSamples: View {
     let book: Book
     @State private var turner: Turner
+    @State private var took: Double
     private let size = CGSize(width: 393, height: 852)
 
     init(book: Book) {
@@ -31,6 +32,9 @@ struct MotionSamples: View {
         let t = Turner(book)
         t.room = .init(size: size, top: 59, foot: 110, head: 70, scheme: ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : .light, scale: 2)
         _turner = State(initialValue: t)
+        let from = Date.now
+        _ = t.picture(.day(book.today))
+        _took = State(initialValue: Date.now.timeIntervalSince(from) * 1000)
     }
 
     var body: some View {
@@ -50,6 +54,7 @@ struct MotionSamples: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) { Text("a picture takes \(Int(took)) ms").offset(y: 40) }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.gray.opacity(0.4))
